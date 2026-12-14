@@ -13,7 +13,9 @@ import {
   renderPlayerSprite,
 } from './engine/map.js';
 import { BattleManager } from './engine/battle.js';
+import { SoundEngine } from './engine/audio.js';
 
+const SAVE_KEY = 'vulnquest_save_v1';
 const MOVE_DURATION_MS = 155;
 const BUMP_DURATION_MS = 140;
 const TYPEWRITER_MS = 16;
@@ -52,6 +54,33 @@ function resolveDirection(event) {
     return KEY_TO_DIR[event.key.toLowerCase()] || null;
   }
   return null;
+}
+
+function loadSaveData() {
+  try {
+    const raw = window.localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSaveData(payload) {
+  try {
+    window.localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or private-mode exceptions cleanly
+  }
+}
+
+function eraseSaveData() {
+  try {
+    window.localStorage.removeItem(SAVE_KEY);
+  } catch {
+    // Ignore storage errors cleanly
+  }
 }
 
 class DialogueController {
@@ -112,8 +141,9 @@ class DialogueController {
 }
 
 class VulnDexController {
-  constructor(vulnerabilities) {
+  constructor(vulnerabilities, sound) {
     this.vulnerabilities = vulnerabilities;
+    this.sound = sound;
     this.caughtIds = new Set();
     this.open = false;
     this.selectedIndex = 0;
@@ -145,7 +175,7 @@ class VulnDexController {
   updateCounters() {
     const total = this.vulnerabilities.length;
     const caught = this.caughtIds.size;
-    this.hudBtnEl.textContent = `VULNDEX: ${caught}/${total} [V]`;
+    this.hudBtnEl.textContent = `VULNDEX: ${caught}/${total}`;
     this.progressEl.textContent = `${caught}/${total} CAUGHT`;
   }
 
@@ -158,6 +188,7 @@ class VulnDexController {
   }
 
   show() {
+    this.sound.playUiBlip();
     this.open = true;
     this.modalEl.classList.add('visible');
     this.modalEl.setAttribute('aria-hidden', 'false');
@@ -165,6 +196,9 @@ class VulnDexController {
   }
 
   close() {
+    if (this.open) {
+      this.sound.playUiBlip();
+    }
     this.open = false;
     this.modalEl.classList.remove('visible');
     this.modalEl.setAttribute('aria-hidden', 'true');
@@ -174,6 +208,7 @@ class VulnDexController {
     if (!this.open || this.vulnerabilities.length === 0) return;
     const len = this.vulnerabilities.length;
     this.selectedIndex = (this.selectedIndex + delta + len) % len;
+    this.sound.playUiBlip();
     this.render();
   }
 
@@ -211,6 +246,7 @@ class VulnDexController {
       li.append(nameSpan, badgeSpan);
       li.addEventListener('click', () => {
         this.selectedIndex = idx;
+        this.sound.playUiBlip();
         this.render();
       });
       this.listEl.appendChild(li);
@@ -274,9 +310,19 @@ async function initGame() {
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
 
+  const startScreenEl = document.getElementById('start-screen');
+  const startBtnEl = document.getElementById('start-btn');
+  const startSaveInfoEl = document.getElementById('start-save-info');
+
   const hudBarEl = document.getElementById('hud-bar');
   const scanCounterEl = document.getElementById('scan-counter');
   const badgeSlots = Array.from(document.querySelectorAll('#badge-case .badge-slot'));
+  const muteBtnEl = document.getElementById('mute-btn');
+  const resetBtnEl = document.getElementById('reset-btn');
+
+  const resetModalEl = document.getElementById('reset-modal');
+  const confirmResetBtn = document.getElementById('confirm-reset-btn');
+  const cancelResetBtn = document.getElementById('cancel-reset-btn');
 
   // Battle UI DOM refs
   const battleUiEl = document.getElementById('battle-ui');
@@ -308,14 +354,19 @@ async function initGame() {
     console.error(err);
   }
 
+  const saved = loadSaveData();
+  const sound = new SoundEngine(Boolean(saved?.muted));
   const bossById = new Map(bosses.map((boss) => [boss.id, boss]));
   const dialogue = new DialogueController();
-  const vulndex = new VulnDexController(vulnerabilities);
+  const vulndex = new VulnDexController(vulnerabilities, sound);
 
   const scannedIds = new Set();
   const earnedBadges = new Set();
   const heldDirs = [];
   const queuedDirs = [];
+
+  let gameStarted = false;
+  let resetConfirmOpen = false;
 
   const player = {
     tileX: PLAYER_SPAWN.col,
@@ -334,6 +385,75 @@ async function initGame() {
     bumpDir: PLAYER_SPAWN.dir,
   };
 
+  function restoreSavedState() {
+    if (!saved) return;
+    if (Array.isArray(saved.earnedBadges)) {
+      for (const b of saved.earnedBadges) {
+        if (typeof b === 'string') earnedBadges.add(b);
+      }
+    }
+    if (Array.isArray(saved.scannedIds)) {
+      for (const s of saved.scannedIds) {
+        if (typeof s === 'string') scannedIds.add(s);
+      }
+    }
+    if (Array.isArray(saved.caughtIds)) {
+      for (const c of saved.caughtIds) {
+        if (typeof c === 'string') vulndex.addCapturedById(c);
+      }
+    }
+
+    const sx = Number.isInteger(saved.tileX) ? saved.tileX : PLAYER_SPAWN.col;
+    const sy = Number.isInteger(saved.tileY) ? saved.tileY : PLAYER_SPAWN.row;
+    const validPos =
+      sx >= 0 &&
+      sx < MAP_COLS &&
+      sy >= 0 &&
+      sy < MAP_ROWS &&
+      !isSolid(sx, sy, earnedBadges);
+
+    if (validPos) {
+      player.tileX = sx;
+      player.tileY = sy;
+      player.pixelX = sx * TILE_SIZE;
+      player.pixelY = sy * TILE_SIZE;
+      player.startX = player.pixelX;
+      player.startY = player.pixelY;
+      player.targetX = player.pixelX;
+      player.targetY = player.pixelY;
+    }
+
+    if (saved.dir && DIR_DELTAS[saved.dir]) {
+      player.dir = saved.dir;
+      player.bumpDir = saved.dir;
+    }
+  }
+
+  function persistProgress() {
+    writeSaveData({
+      tileX: player.tileX,
+      tileY: player.tileY,
+      dir: player.dir,
+      caughtIds: Array.from(vulndex.caughtIds),
+      earnedBadges: Array.from(earnedBadges),
+      scannedIds: Array.from(scannedIds),
+      muted: sound.isMuted(),
+    });
+  }
+
+  function updateMuteButton() {
+    const muted = sound.isMuted();
+    muteBtnEl.textContent = muted ? 'SFX: OFF' : 'SFX: ON';
+    muteBtnEl.classList.toggle('muted', muted);
+    muteBtnEl.setAttribute('aria-pressed', String(muted));
+  }
+
+  function toggleAudioMute() {
+    sound.toggleMute();
+    updateMuteButton();
+    persistProgress();
+  }
+
   function clearInputs() {
     heldDirs.length = 0;
     queuedDirs.length = 0;
@@ -348,6 +468,105 @@ async function initGame() {
       slot.classList.toggle('earned', earnedBadges.has(slot.dataset.badge));
     }
   }
+
+  function updateStartSaveBanner() {
+    if (!saved) {
+      startSaveInfoEl.textContent = 'NEW MISSION • STARTUP HQ';
+      return;
+    }
+    const caught = vulndex.caughtIds.size;
+    const badges = earnedBadges.size;
+    startSaveInfoEl.textContent = `CONTINUE MISSION • ${caught}/${vulnerabilities.length} VULNDEX • ${badges}/4 BADGES`;
+  }
+
+  function beginGame() {
+    if (gameStarted) return;
+    gameStarted = true;
+    sound.unlock();
+    sound.playCaptureChime();
+    startScreenEl.classList.remove('visible');
+    hudBarEl.classList.remove('hidden');
+
+    if (saved && (vulndex.caughtIds.size > 0 || earnedBadges.size > 0 || player.tileX !== PLAYER_SPAWN.col || player.tileY !== PLAYER_SPAWN.row)) {
+      dialogue.show(
+        'SYS // SAVE RESTORED',
+        `Welcome back, Pentester! Restored ${vulndex.caughtIds.size}/${vulnerabilities.length} VulnDex & ${earnedBadges.size}/4 Badges at (${player.tileX}, ${player.tileY}).`
+      );
+    } else {
+      dialogue.show(
+        'SYS // STARTUP HQ',
+        'Enter GYM 1 (Clara) or probe glowing endpoints! Earn badges sequentially to unlock Gyms 2-4.'
+      );
+    }
+    canvas.focus({ preventScroll: true });
+  }
+
+  function openResetConfirm() {
+    clearInputs();
+    sound.playUiBlip();
+    resetConfirmOpen = true;
+    resetModalEl.classList.add('visible');
+    resetModalEl.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeResetConfirm() {
+    if (resetConfirmOpen) {
+      sound.playUiBlip();
+    }
+    resetConfirmOpen = false;
+    resetModalEl.classList.remove('visible');
+    resetModalEl.setAttribute('aria-hidden', 'true');
+    canvas.focus({ preventScroll: true });
+  }
+
+  function performResetSave() {
+    eraseSaveData();
+    vulndex.caughtIds.clear();
+    vulndex.selectedIndex = 0;
+    vulndex.updateCounters();
+    if (vulndex.open) vulndex.render();
+
+    earnedBadges.clear();
+    scannedIds.clear();
+    updateBadgeCase();
+    updateScanCounter();
+
+    player.moving = false;
+    player.bumpTimer = 0;
+    player.tileX = PLAYER_SPAWN.col;
+    player.tileY = PLAYER_SPAWN.row;
+    player.dir = PLAYER_SPAWN.dir;
+    player.bumpDir = PLAYER_SPAWN.dir;
+    player.pixelX = PLAYER_SPAWN.col * TILE_SIZE;
+    player.pixelY = PLAYER_SPAWN.row * TILE_SIZE;
+    player.startX = player.pixelX;
+    player.startY = player.pixelY;
+    player.targetX = player.pixelX;
+    player.targetY = player.pixelY;
+
+    closeResetConfirm();
+    dialogue.show(
+      'SYS // SAVE RESET',
+      'Save data erased! Starting fresh in Startup HQ at spawn.'
+    );
+  }
+
+  restoreSavedState();
+  updateMuteButton();
+  updateScanCounter();
+  updateBadgeCase();
+  vulndex.updateCounters();
+  updateStartSaveBanner();
+
+  startBtnEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    beginGame();
+  });
+  startScreenEl.addEventListener('click', beginGame);
+  muteBtnEl.addEventListener('click', toggleAudioMute);
+  resetBtnEl.addEventListener('click', openResetConfirm);
+  cancelResetBtn.addEventListener('click', closeResetConfirm);
+  confirmResetBtn.addEventListener('click', performResetSave);
 
   function pickVulnerabilityForEndpoint(endpoint) {
     if (vulnerabilities.length === 0) return null;
@@ -370,13 +589,11 @@ async function initGame() {
     const showOverlay = state.active && state.phase !== 'transition';
     battleUiEl.classList.toggle('visible', showOverlay);
     battleUiEl.setAttribute('aria-hidden', String(!showOverlay));
-    hudBarEl.classList.toggle('hidden', state.active);
+    hudBarEl.classList.toggle('hidden', !gameStarted || state.active);
 
     if (!showOverlay || !state.vuln) return;
 
-    enemyNameEl.textContent = state.boss
-      ? `${state.vuln.name}`
-      : state.vuln.name;
+    enemyNameEl.textContent = state.vuln.name;
     enemyCategoryEl.textContent = state.boss
       ? `GYM ${state.boss.gymNumber} (${state.boss.leaderName}) • ${state.vuln.owaspCategory}`
       : `${state.vuln.owaspCategory} • ${state.endpoint.route}`;
@@ -442,6 +659,7 @@ async function initGame() {
   }
 
   const battle = new BattleManager({
+    sound,
     onStateChange: syncBattleUI,
     onCapture: (vuln, boss, isFinalStage) => {
       vulndex.addCapturedById(vuln.id);
@@ -449,6 +667,7 @@ async function initGame() {
         earnedBadges.add(boss.badgeId);
         updateBadgeCase();
       }
+      persistProgress();
     },
     onExit: (outcome, vuln, boss) => {
       if (outcome === 'captured') {
@@ -464,6 +683,7 @@ async function initGame() {
           'WAF hit 100% alert and dropped your session! IP rotated — step onto an endpoint or portal to retry.'
         );
       }
+      persistProgress();
       canvas.focus({ preventScroll: true });
     },
   });
@@ -473,9 +693,13 @@ async function initGame() {
 
   moveButtons.forEach((btn, idx) => {
     btn.addEventListener('mouseenter', () => battle.setSelection(idx));
-    btn.addEventListener('click', () => battle.executeMove(idx));
+    btn.addEventListener('click', () => {
+      sound.unlock();
+      battle.executeMove(idx);
+    });
   });
   battleContinueBtn.addEventListener('click', () => {
+    sound.unlock();
     if (battle.phase === 'stageClear') {
       battle.advanceToNextStage();
     } else {
@@ -484,6 +708,7 @@ async function initGame() {
   });
 
   function showLockedMessage(gymLike) {
+    sound.playBump();
     dialogue.show(
       `LOCKED // GYM ${gymLike.gymNumber}`,
       `GYM ${gymLike.gymNumber} (${gymLike.portalName}) is locked! Earn the ${gymLike.requiredBadgeName} from Leader ${gymLike.requiredLeaderName} first.`
@@ -497,6 +722,7 @@ async function initGame() {
       const portal = getGymPortalAt(player.tileX, player.tileY);
       const reqLeader = portal?.requiredLeaderName || 'previous Gym Leader';
       const reqBadge = portal?.requiredBadgeName || 'previous badge';
+      sound.playBump();
       dialogue.show(
         `LOCKED // GYM ${boss.gymNumber}`,
         `GYM ${boss.gymNumber} (${boss.portalName}) is locked! Earn the ${reqBadge} from Leader ${reqLeader} first.`
@@ -512,6 +738,7 @@ async function initGame() {
   function triggerEndpointEncounter(endpoint) {
     scannedIds.add(endpoint.id);
     updateScanCounter();
+    persistProgress();
     clearInputs();
     dialogue.hide();
 
@@ -554,6 +781,7 @@ async function initGame() {
           requiredLeaderName: leader.requiredLeaderName,
         });
       } else {
+        sound.playUiBlip();
         dialogue.show(
           `GYM ${leader.gymNumber} // ${leader.name.toUpperCase()}`,
           `Leader ${leader.name} (${leader.title}) awaits! Press [SPACE] or step on the GYM ${leader.gymNumber} portal.`
@@ -566,6 +794,7 @@ async function initGame() {
       queuedDirs.length = 0;
       player.bumpTimer = BUMP_DURATION_MS;
       player.bumpDir = dir;
+      sound.playBump();
       return;
     }
 
@@ -583,12 +812,14 @@ async function initGame() {
     player.moving = true;
     player.moveElapsed = 0;
     player.stepToggle = !player.stepToggle;
+    sound.playFootstep();
   }
 
   function onStepFinished() {
     player.moving = false;
     player.pixelX = player.targetX;
     player.pixelY = player.targetY;
+    persistProgress();
 
     const portal = getGymPortalAt(player.tileX, player.tileY);
     if (portal) {
@@ -703,6 +934,38 @@ async function initGame() {
   function handleKeyDown(e) {
     const key = e.key ? e.key.toLowerCase() : '';
 
+    if (!gameStarted) {
+      if (
+        e.code === 'Enter' ||
+        e.code === 'Space' ||
+        key === 'enter' ||
+        key === ' '
+      ) {
+        e.preventDefault();
+        if (!e.repeat) beginGame();
+      }
+      return;
+    }
+
+    sound.unlock();
+
+    if (resetConfirmOpen) {
+      if (e.code === 'Escape' || key === 'escape') {
+        e.preventDefault();
+        if (!e.repeat) closeResetConfirm();
+      } else if (e.code === 'Enter' || key === 'enter') {
+        e.preventDefault();
+        if (!e.repeat) performResetSave();
+      }
+      return;
+    }
+
+    if (key === 'm' || e.code === 'KeyM') {
+      e.preventDefault();
+      if (!e.repeat) toggleAudioMute();
+      return;
+    }
+
     if (vulndex.open) {
       if (key === 'v' || e.code === 'KeyV' || e.code === 'Escape' || key === 'escape') {
         e.preventDefault();
@@ -779,17 +1042,9 @@ async function initGame() {
     }
   });
   dialogue.boxEl.addEventListener('click', handleOverworldAction);
-  canvas.focus({ preventScroll: true });
-
-  dialogue.show(
-    'SYS // STARTUP HQ',
-    'Enter GYM 1 (Clara) or probe glowing endpoints! Earn badges sequentially to unlock Gyms 2-4.'
-  );
-  updateScanCounter();
-  updateBadgeCase();
 
   function update(dt) {
-    if (vulndex.open) {
+    if (!gameStarted || resetConfirmOpen || vulndex.open) {
       return;
     }
 

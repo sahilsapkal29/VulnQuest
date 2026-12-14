@@ -66,10 +66,11 @@ function buildBallSprite() {
 }
 
 export class BattleManager {
-  constructor({ onStateChange, onCapture, onExit }) {
+  constructor({ onStateChange, onCapture, onExit, sound = null }) {
     this.onStateChange = onStateChange;
     this.onCapture = onCapture;
     this.onExit = onExit;
+    this.sound = sound;
 
     this.active = false;
     // 'transition' | 'playerTurn' | 'attackAnim' | 'ballAnim' | 'stageClear' | 'captured' | 'blocked'
@@ -169,6 +170,7 @@ export class BattleManager {
     this.lastMoveEffect = 'neutral';
     this.resetWafRuleCounters();
     this.logMessage = `A wild ${vuln.name} appeared at ${endpoint.name}!`;
+    this.sound?.playEncounter();
     this.notify();
   }
 
@@ -198,6 +200,7 @@ export class BattleManager {
     this.lastMoveEffect = 'neutral';
     this.resetWafRuleCounters();
     this.logMessage = `Leader ${boss.leaderName} challenges you in ${boss.portalName}! Stage 1/${boss.stages.length}: ${this.vuln.name}!`;
+    this.sound?.playEncounter();
     this.notify();
   }
 
@@ -321,6 +324,15 @@ export class BattleManager {
     this.logMessage = message;
     this.phase = 'attackAnim';
     this.phaseElapsed = 0;
+
+    if (effectType === 'weak') {
+      this.sound?.playSuperEffective();
+    } else if (effectType === 'noisy') {
+      this.sound?.playWafWarning();
+    } else {
+      this.sound?.playNormalHit();
+    }
+
     this.notify();
   }
 
@@ -360,6 +372,7 @@ export class BattleManager {
       this.phase = 'ballAnim';
       this.phaseElapsed = 0;
       this.logMessage = `Threw PoC Ball at ${this.vuln.name}!`;
+      this.sound?.playBallThrow();
       this.notify();
       return;
     }
@@ -460,6 +473,7 @@ export class BattleManager {
           this.phase = 'stageClear';
           this.phaseElapsed = 0;
           this.logMessage = `Captured ${this.vuln.name}! Unlocked [${dropped}] -> [${unlocked}] for ${nextStage.name}!`;
+          this.sound?.playCaptureChime();
           this.notify();
         } else {
           this.phase = 'captured';
@@ -467,6 +481,11 @@ export class BattleManager {
           this.logMessage = this.boss
             ? `Gotcha! Captured ${this.vuln.name} & defeated Leader ${this.boss.leaderName} for the ${this.boss.badgeName}!`
             : `Gotcha! ${this.vuln.name} was captured and added to VulnDex!`;
+          if (this.boss) {
+            this.sound?.playVictoryFanfare();
+          } else {
+            this.sound?.playCaptureChime();
+          }
           this.notify();
         }
       } else {
@@ -475,6 +494,7 @@ export class BattleManager {
           escapePenalty += 8;
         }
         this.wafAlert = Math.min(100, this.wafAlert + escapePenalty);
+        this.sound?.playWafWarning();
         if (this.wafAlert >= 100) {
           this.phase = 'blocked';
           this.phaseElapsed = 0;

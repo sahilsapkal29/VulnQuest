@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VulnQuest — Startup HQ</title>
+  <title>VulnQuest — FireRed Edition</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231a1f2d'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%2338e8ff'/%3E%3Crect x='6' y='6' width='4' height='4' fill='%231a1f2d'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
 </head>
@@ -18,7 +18,7 @@
         <span class="brand-main">GAME BOY ADVANCE</span>
         <span class="brand-sub">VULNQUEST</span>
       </div>
-      <div class="gba-badge">GYM EDITION</div>
+      <div class="gba-badge">FIRERED</div>
     </header>
 
     <section class="gba-screen-frame">
@@ -33,8 +33,30 @@
 
         <div class="lcd-scanlines" aria-hidden="true"></div>
 
+        <!-- Retro Start Screen -->
+        <div id="start-screen" class="start-screen visible" role="dialog" aria-label="VulnQuest Start Screen">
+          <div class="start-bg-grid" aria-hidden="true"></div>
+          <div class="start-content">
+            <div class="start-edition-pill">FIRERED EDITION • VAPT RPG</div>
+            <h1 class="start-title">VULNQUEST</h1>
+            <p class="start-tagline">Audit Startup HQ. Exploit OWASP Bugs. Claim All 4 Badges.</p>
+
+            <div class="start-sprites" aria-hidden="true">
+              <img class="start-sprite start-hero" src="./assets/sprites/player_pentester.png" alt="">
+              <span class="start-vs">VS</span>
+              <img class="start-sprite start-boss" src="./assets/sprites/monster_goldsync.png" alt="">
+            </div>
+
+            <div id="start-save-info" class="start-save-info">NEW MISSION • STARTUP HQ</div>
+
+            <button id="start-btn" class="start-btn" type="button">
+              ▶ PRESS ENTER OR CLICK TO START
+            </button>
+          </div>
+        </div>
+
         <!-- Overworld Top HUD & GBA Badge Case Strip -->
-        <div id="hud-bar" class="hud-bar" aria-live="polite">
+        <div id="hud-bar" class="hud-bar hidden" aria-live="polite">
           <div class="hud-left">
             <span class="hud-location">STARTUP HQ</span>
             <div id="badge-case" class="badge-case" aria-label="GBA Badge Case">
@@ -55,14 +77,20 @@
           </div>
           <div class="hud-actions">
             <span id="scan-counter" class="hud-counter">ENDPOINTS: 0/3</span>
-            <button id="vulndex-btn" class="hud-btn" type="button" aria-haspopup="dialog">
-              VULNDEX: 0/5 [V]
+            <button id="vulndex-btn" class="hud-btn" type="button" aria-haspopup="dialog" title="Toggle VulnDex (V)">
+              VULNDEX: 0/5
+            </button>
+            <button id="mute-btn" class="hud-btn hud-btn-mute" type="button" aria-pressed="false" title="Toggle Audio (M)">
+              SFX: ON
+            </button>
+            <button id="reset-btn" class="hud-btn hud-btn-reset" type="button" aria-haspopup="dialog" title="Reset Save Data">
+              Reset Save
             </button>
           </div>
         </div>
 
         <!-- Overworld Bottom Dialogue Box -->
-        <div id="dialogue-box" class="gba-dialogue visible" role="status" aria-live="polite">
+        <div id="dialogue-box" class="gba-dialogue" role="status" aria-live="polite">
           <div class="dialogue-inner">
             <div id="dialogue-tag" class="dialogue-tag">SYS // BRIEFING</div>
             <p id="dialogue-text" class="dialogue-text"></p>
@@ -172,6 +200,27 @@
             </div>
           </div>
         </div>
+
+        <!-- Reset Save Confirmation Modal -->
+        <div
+          id="reset-modal"
+          class="confirm-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-modal-title"
+          aria-hidden="true"
+        >
+          <div class="confirm-card">
+            <h2 id="reset-modal-title" class="confirm-title">RESET SAVE DATA?</h2>
+            <p class="confirm-desc">
+              This will erase all caught VulnDex entries, earned Gym Badges, and your saved position in Startup HQ.
+            </p>
+            <div class="confirm-actions">
+              <button id="cancel-reset-btn" class="confirm-btn cancel" type="button">CANCEL [ESC]</button>
+              <button id="confirm-reset-btn" class="confirm-btn danger" type="button">CONFIRM RESET</button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -180,6 +229,7 @@
         <span class="control-pill"><kbd>WASD</kbd> / <kbd>ARROWS</kbd> MOVE</span>
         <span class="control-pill"><kbd>SPACE</kbd> / <kbd>1-5</kbd> ACTION</span>
         <span class="control-pill"><kbd>V</kbd> VULNDEX</span>
+        <span class="control-pill"><kbd>M</kbd> MUTE</span>
       </div>
       <div class="speaker-grille" aria-hidden="true">
         <span></span><span></span><span></span><span></span><span></span><span></span>

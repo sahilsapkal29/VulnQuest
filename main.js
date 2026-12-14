@@ -3,9 +3,13 @@ import {
   MAP_COLS,
   MAP_ROWS,
   PLAYER_SPAWN,
+  GYM_LEADERS,
   isSolid,
   getEndpointAt,
+  getGymLeaderAt,
+  preloadOverworldSprites,
   renderMap,
+  renderPlayerSprite,
 } from './engine/map.js';
 import { BattleManager, BATTLE_MOVES } from './engine/battle.js';
 
@@ -47,122 +51,6 @@ function resolveDirection(event) {
     return KEY_TO_DIR[event.key.toLowerCase()] || null;
   }
   return null;
-}
-
-const SPRITE_PALETTE = Object.freeze({
-  K: '#111827',
-  C: '#1e293b',
-  B: '#38e8ff',
-  H: '#334155',
-  L: '#475569',
-  S: '#f3c6a5',
-  D: '#d69e78',
-  G: '#38f297',
-  W: '#e2e8f0',
-  R: '#ef4444',
-});
-
-const DOWN_BASE = [
-  '.....KKKKKK.....',
-  '....KCCCCCCK....',
-  '...KCCCCCCCCK...',
-  '...KBBBBBBBBK...',
-  '...KSSSSSSSSK...',
-  '...KSBBSSBBKS...',
-  '....KSDDDDSK....',
-  '...KKHHHHHHKK...',
-  '..KHHHWHHWHHHK..',
-  '..KSHHHGGHHHSK..',
-  '..KKHHHHHHHHKK..',
-  '....KCCCCCCK....',
-  '....KCCKKCCK....',
-];
-
-const UP_BASE = [
-  '.....KKKKKK.....',
-  '....KCCCCCCK....',
-  '...KCCCCCCCCK...',
-  '...KCCCCCCCCK...',
-  '...KCCBBBBCCK...',
-  '...KCCCCCCCCK...',
-  '....KCCCCCCK....',
-  '...KKLLLLLLKK...',
-  '..KHLLLLLLLLHK..',
-  '..KHLLGLLLLLHK..',
-  '..KKLLLLLLLLKK..',
-  '....KCCCCCCK....',
-  '....KCCKKCCK....',
-];
-
-const LEFT_BASE = [
-  '.....KKKKKK.....',
-  '....KCCCCCCK....',
-  '..KKCCCCCCCCK...',
-  '.KBBBBCCCCCCK...',
-  '...KSSSSSSCCK...',
-  '...KBBSSSSCCK...',
-  '....KSDDDDSK....',
-  '....KHHHHLLKK...',
-  '...KHHHHHLLLGK..',
-  '...KSHHHHLLLK...',
-  '....KHHHHLLKK...',
-  '....KCCCCCCK....',
-];
-
-const SPRITE_GRIDS = {
-  down: {
-    idle: [...DOWN_BASE, '....KCC..CCK....', '....KWW..WWK....', '....KRR..RRK....'],
-    walkA: [...DOWN_BASE, '....KWW..CCK....', '....KRR..WWK....', '.........RRK....'],
-    walkB: [...DOWN_BASE, '....KCC..WWK....', '....KWW..RRK....', '....KRR.........'],
-  },
-  up: {
-    idle: [...UP_BASE, '....KCC..CCK....', '....KWW..WWK....', '....KRR..RRK....'],
-    walkA: [...UP_BASE, '....KWW..CCK....', '....KRR..WWK....', '.........RRK....'],
-    walkB: [...UP_BASE, '....KCC..WWK....', '....KWW..RRK....', '....KRR.........'],
-  },
-  left: {
-    idle: [...LEFT_BASE, '.....KCCCCK.....', '.....KCCCCK.....', '....KWWWWK......', '....KRRRRK......'],
-    walkA: [...LEFT_BASE, '....KCCKKCCK....', '...KCC....CCK...', '..KWWK....KWWK..', '..KRRK....KRRK..'],
-    walkB: [...LEFT_BASE, '.....KCCCCK.....', '.....KCCCK......', '....KWWWWK......', '....KRRRRK......'],
-  },
-};
-
-SPRITE_GRIDS.right = {
-  idle: SPRITE_GRIDS.left.idle.map((row) => row.split('').reverse().join('')),
-  walkA: SPRITE_GRIDS.left.walkA.map((row) => row.split('').reverse().join('')),
-  walkB: SPRITE_GRIDS.left.walkB.map((row) => row.split('').reverse().join('')),
-};
-
-function buildSpriteCanvas(rows) {
-  const canvas = document.createElement('canvas');
-  canvas.width = TILE_SIZE;
-  canvas.height = TILE_SIZE;
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
-
-  for (let y = 0; y < rows.length; y += 1) {
-    const line = rows[y];
-    for (let x = 0; x < line.length; x += 1) {
-      const ch = line[x];
-      const color = SPRITE_PALETTE[ch];
-      if (!color) continue;
-      ctx.fillStyle = color;
-      ctx.fillRect(x * 2, y * 2, 2, 2);
-    }
-  }
-  return canvas;
-}
-
-function buildPlayerSprites() {
-  const sprites = {};
-  for (const [dir, frames] of Object.entries(SPRITE_GRIDS)) {
-    sprites[dir] = {
-      idle: buildSpriteCanvas(frames.idle),
-      walkA: buildSpriteCanvas(frames.walkA),
-      walkB: buildSpriteCanvas(frames.walkB),
-    };
-  }
-  return sprites;
 }
 
 /**
@@ -247,9 +135,10 @@ class VulnDexController {
     this.updateCounters();
   }
 
-  addCaptured(vuln) {
-    this.caughtIds.add(vuln.id);
-    const idx = this.vulnerabilities.findIndex((item) => item.id === vuln.id);
+  addCapturedById(vulnId) {
+    if (!vulnId) return;
+    this.caughtIds.add(vulnId);
+    const idx = this.vulnerabilities.findIndex((item) => item.id === vulnId);
     if (idx !== -1) {
       this.selectedIndex = idx;
     }
@@ -393,6 +282,7 @@ async function initGame() {
 
   const hudBarEl = document.getElementById('hud-bar');
   const scanCounterEl = document.getElementById('scan-counter');
+  const badgeIcons = Array.from(document.querySelectorAll('#badge-tray .hud-badge-icon'));
 
   // Battle UI DOM refs
   const battleUiEl = document.getElementById('battle-ui');
@@ -417,9 +307,9 @@ async function initGame() {
 
   const dialogue = new DialogueController();
   const vulndex = new VulnDexController(vulnerabilities);
-  const playerSprites = buildPlayerSprites();
 
   const scannedIds = new Set();
+  const earnedBadges = new Set();
   const heldDirs = [];
   const queuedDirs = [];
 
@@ -449,6 +339,12 @@ async function initGame() {
     scanCounterEl.textContent = `ENDPOINTS: ${scannedIds.size}/3`;
   }
 
+  function updateBadgeTray() {
+    for (const img of badgeIcons) {
+      img.classList.toggle('earned', earnedBadges.has(img.dataset.badge));
+    }
+  }
+
   function pickVulnerabilityForEndpoint(endpoint) {
     if (vulnerabilities.length === 0) return null;
     const pool = vulnerabilities.filter(
@@ -474,8 +370,12 @@ async function initGame() {
 
     if (!showOverlay || !state.vuln) return;
 
-    enemyNameEl.textContent = state.vuln.name;
-    enemyCategoryEl.textContent = `${state.vuln.owaspCategory} • ${state.endpoint.route}`;
+    enemyNameEl.textContent = state.leader
+      ? `${state.vuln.name} (${state.leader.name})`
+      : state.vuln.name;
+    enemyCategoryEl.textContent = state.leader
+      ? `${state.leader.title} • ${state.vuln.owaspCategory}`
+      : `${state.vuln.owaspCategory} • ${state.endpoint.route}`;
 
     const sevLower = state.vuln.severity.toLowerCase();
     enemySeverityEl.textContent = state.vuln.severity;
@@ -504,24 +404,35 @@ async function initGame() {
 
   const battle = new BattleManager({
     onStateChange: syncBattleUI,
-    onCapture: (vuln) => {
-      vulndex.addCaptured(vuln);
+    onCapture: (vuln, leader) => {
+      if (leader) {
+        earnedBadges.add(leader.badgeId);
+        updateBadgeTray();
+        vulndex.addCapturedById(leader.linkedVulnId);
+      } else {
+        vulndex.addCapturedById(vuln.id);
+      }
     },
-    onExit: (outcome, vuln) => {
+    onExit: (outcome, vuln, leader) => {
       if (outcome === 'captured') {
         dialogue.show(
-          'VULNDEX // CAPTURED',
-          `Logged ${vuln.name} (${vulndex.caughtIds.size}/${vulnerabilities.length} caught). Press [V] to inspect VulnDex.`
+          leader ? `BADGE // ${leader.badgeName.toUpperCase()}` : 'VULNDEX // CAPTURED',
+          leader
+            ? `Defeated Gym Leader ${leader.name} & earned the ${leader.badgeName}! (${earnedBadges.size}/4 Badges)`
+            : `Logged ${vuln.name} (${vulndex.caughtIds.size}/${vulnerabilities.length} caught). Press [V] to inspect VulnDex.`
         );
       } else if (outcome === 'blocked') {
         dialogue.show(
           'WAF // IP BLOCKED',
-          'WAF hit 100% alert and dropped your session! IP rotated — step onto an endpoint to retry.'
+          'WAF hit 100% alert and dropped your session! IP rotated — step onto an endpoint or challenge a Gym Leader to retry.'
         );
       }
       canvas.focus({ preventScroll: true });
     },
   });
+
+  preloadOverworldSprites();
+  battle.preloadAssets(vulnerabilities, GYM_LEADERS);
 
   moveButtons.forEach((btn, idx) => {
     btn.addEventListener('mouseenter', () => battle.setSelection(idx));
@@ -537,7 +448,7 @@ async function initGame() {
 
     const vuln = pickVulnerabilityForEndpoint(endpoint);
     if (vuln) {
-      battle.startEncounter(vuln, endpoint);
+      battle.startEncounter(vuln, endpoint, null);
     } else {
       dialogue.show(
         `SCAN // ${endpoint.name.toUpperCase()}`,
@@ -546,11 +457,33 @@ async function initGame() {
     }
   }
 
+  function triggerGymLeaderBattle(leader) {
+    clearInputs();
+    dialogue.hide();
+    battle.startEncounter(
+      leader.ace,
+      { name: `${leader.name}'s Station`, route: leader.title },
+      leader
+    );
+  }
+
   function attemptStep(dir) {
     player.dir = dir;
     const { dx, dy } = DIR_DELTAS[dir];
     const nextCol = player.tileX + dx;
     const nextRow = player.tileY + dy;
+
+    const leader = getGymLeaderAt(nextCol, nextRow);
+    if (leader) {
+      queuedDirs.length = 0;
+      player.bumpTimer = BUMP_DURATION_MS;
+      player.bumpDir = dir;
+      dialogue.show(
+        `GYM LEADER // ${leader.name.toUpperCase()}`,
+        `${leader.name} (${leader.title}) awaits! Press [SPACE] to battle ${leader.ace.name} for the ${leader.badgeName}.`
+      );
+      return;
+    }
 
     if (isSolid(nextCol, nextRow)) {
       queuedDirs.length = 0;
@@ -587,6 +520,13 @@ async function initGame() {
   }
 
   function handleOverworldAction() {
+    const { dx, dy } = DIR_DELTAS[player.dir];
+    const facingLeader = getGymLeaderAt(player.tileX + dx, player.tileY + dy);
+    if (facingLeader) {
+      triggerGymLeaderBattle(facingLeader);
+      return;
+    }
+
     if (dialogue.visible) {
       if (dialogue.isTyping) {
         dialogue.finishTyping();
@@ -650,7 +590,6 @@ async function initGame() {
   function handleKeyDown(e) {
     const key = e.key ? e.key.toLowerCase() : '';
 
-    // VulnDex open takes priority
     if (vulndex.open) {
       if (key === 'v' || e.code === 'KeyV' || e.code === 'Escape' || key === 'escape') {
         e.preventDefault();
@@ -665,13 +604,11 @@ async function initGame() {
       return;
     }
 
-    // Battle mode routing
     if (battle.active) {
       handleBattleKey(e);
       return;
     }
 
-    // Overworld VulnDex toggle
     if (key === 'v' || e.code === 'KeyV') {
       e.preventDefault();
       if (!e.repeat) {
@@ -681,7 +618,6 @@ async function initGame() {
       return;
     }
 
-    // Overworld movement
     const dir = resolveDirection(e);
     if (dir) {
       e.preventDefault();
@@ -734,9 +670,10 @@ async function initGame() {
 
   dialogue.show(
     'SYS // STARTUP HQ',
-    'Step onto any glowing endpoint to battle OWASP bugs! Press [V] anytime to open your VulnDex.'
+    'Step on a glowing endpoint or press [SPACE] facing Clara, Vikram, Maya, or Marcus to battle!'
   );
   updateScanCounter();
+  updateBadgeTray();
 
   function update(dt) {
     if (vulndex.open) {
@@ -780,39 +717,11 @@ async function initGame() {
     }
   }
 
-  function renderPlayer(time) {
-    let frame = 'idle';
-    let bobY = 0;
-    let bumpOffsetX = 0;
-    let bumpOffsetY = 0;
-
-    if (player.moving) {
-      const progress = player.moveElapsed / MOVE_DURATION_MS;
-      const stride = progress < 0.55;
-      frame = stride ? (player.stepToggle ? 'walkA' : 'walkB') : 'idle';
-      bobY = stride ? -2 : 0;
-    } else if (player.bumpTimer > 0) {
-      const bumpPhase = Math.sin((player.bumpTimer / BUMP_DURATION_MS) * Math.PI);
-      const { dx, dy } = DIR_DELTAS[player.bumpDir];
-      bumpOffsetX = Math.round(dx * bumpPhase * 2);
-      bumpOffsetY = Math.round(dy * bumpPhase * 2);
-      frame = Math.floor(time / 90) % 2 === 0 ? 'walkA' : 'walkB';
-    }
-
-    const drawX = Math.round(player.pixelX) + bumpOffsetX;
-    const drawY = Math.round(player.pixelY) + bumpOffsetY + bobY;
-
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
-    ctx.fillRect(Math.round(player.pixelX) + 8, Math.round(player.pixelY) + 27, 16, 4);
-
-    const sprite = playerSprites[player.dir][frame];
-    ctx.drawImage(sprite, drawX, drawY);
-  }
-
   function drawOverworld(time) {
+    ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, MAP_COLS * TILE_SIZE, MAP_ROWS * TILE_SIZE);
-    renderMap(ctx, time, scannedIds);
-    renderPlayer(time);
+    renderMap(ctx, time, scannedIds, earnedBadges);
+    renderPlayerSprite(ctx, player, DIR_DELTAS, MOVE_DURATION_MS, BUMP_DURATION_MS);
   }
 
   function render(time) {

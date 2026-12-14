@@ -18,7 +18,7 @@
         <span class="brand-main">GAME BOY ADVANCE</span>
         <span class="brand-sub">VULNQUEST</span>
       </div>
-      <div class="gba-badge">PHASE 2</div>
+      <div class="gba-badge">16-BIT</div>
     </header>
 
     <section class="gba-screen-frame">
@@ -35,7 +35,15 @@
 
         <!-- Overworld Top HUD -->
         <div id="hud-bar" class="hud-bar" aria-live="polite">
-          <span class="hud-location">STARTUP HQ • 1F</span>
+          <div class="hud-left">
+            <span class="hud-location">STARTUP HQ • 1F</span>
+            <div id="badge-tray" class="badge-tray" aria-label="Gym Badges">
+              <img class="hud-badge-icon" data-badge="sanitizer" src="./assets/sprites/badge_sanitizer.png" alt="Sanitizer Badge" title="Sanitizer Badge (Clara)">
+              <img class="hud-badge-icon" data-badge="token" src="./assets/sprites/badge_token.png" alt="Token Badge" title="Token Badge (Vikram)">
+              <img class="hud-badge-icon" data-badge="metadata" src="./assets/sprites/badge_metadata.png" alt="Metadata Badge" title="Metadata Badge (Maya)">
+              <img class="hud-badge-icon" data-badge="domain-admin" src="./assets/sprites/badge_domain_admin.png" alt="Domain Admin Badge" title="Domain Admin Badge (Marcus)">
+            </div>
+          </div>
           <div class="hud-actions">
             <span id="scan-counter" class="hud-counter">ENDPOINTS: 0/3</span>
             <button id="vulndex-btn" class="hud-btn" type="button" aria-haspopup="dialog">

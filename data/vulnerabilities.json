@@ -10,7 +10,7 @@
     "remediation": "Encode output contextually (HTML entity encoding), validate redirect targets against an allowlist, and enforce a strict Content-Security-Policy (CSP).",
     "endpoints": ["login-terminal", "api-server"],
     "accentColor": "#38e8ff",
-    "spriteType": "xss"
+    "monsterSprite": "./assets/sprites/monster_negacart.png"
   },
   {
     "id": "sql-injection",
@@ -23,7 +23,7 @@
     "remediation": "Use parameterized queries (prepared statements) for all database calls, apply least-privilege DB roles, and suppress verbose SQL error output.",
     "endpoints": ["login-terminal", "database-rack"],
     "accentColor": "#ff5e7e",
-    "spriteType": "sqli"
+    "monsterSprite": "./assets/sprites/monster_goldsync.png"
   },
   {
     "id": "idor",
@@ -36,7 +36,7 @@
     "remediation": "Enforce server-side object-level authorization checks on every request and replace predictable sequential IDs with opaque UUIDs.",
     "endpoints": ["api-server"],
     "accentColor": "#38f297",
-    "spriteType": "idor"
+    "monsterSprite": "./assets/sprites/monster_chronosplit.png"
   },
   {
     "id": "broken-auth",
@@ -49,7 +49,7 @@
     "remediation": "Reject unsigned tokens, enforce strong HS256/RS256 key verification, rotate session IDs on login, and set HttpOnly, Secure, SameSite=Strict cookies.",
     "endpoints": ["login-terminal", "database-rack"],
     "accentColor": "#ff9f43",
-    "spriteType": "auth"
+    "monsterSprite": "./assets/sprites/monster_passwraith.png"
   },
   {
     "id": "misconfigured-cors",
@@ -62,6 +62,6 @@
     "remediation": "Replace dynamic Origin reflection with an explicit allowlist of trusted origins and never combine wildcard origins with credentials.",
     "endpoints": ["api-server", "database-rack"],
     "accentColor": "#c084fc",
-    "spriteType": "cors"
+    "monsterSprite": "./assets/sprites/monster_chronosplit.png"
   }
 ]

@@ -1,5 +1,6 @@
 /**
- * Turn-based VAPT Battle Engine & GBA transition renderer for VulnQuest.
+ * Turn-based VAPT Battle Engine & GBA sprite renderer for VulnQuest.
+ * Renders transparent 64x64 / 32x32 PNG sprites with imageSmoothingEnabled = false.
  */
 
 export const BATTLE_MOVES = Object.freeze([
@@ -13,135 +14,15 @@ const TRANSITION_MS = 720;
 const ATTACK_ANIM_MS = 480;
 const BALL_THROW_MS = 1050;
 
-const MONSTER_PALETTE = Object.freeze({
-  K: '#0f172a', // Dark outline
-  W: '#f8fafc', // Highlight white
-  C: '#38e8ff', // Cyan
-  B: '#0284c7', // Deep cyan/blue
-  G: '#38f297', // Emerald green
-  E: '#15803d', // Dark green
-  R: '#ff5e7e', // Crimson/pink
-  D: '#be123c', // Dark red
-  A: '#ff9f43', // Amber/orange
-  Y: '#fde047', // Gold/yellow
-  P: '#c084fc', // Purple
-  V: '#6b21a8', // Deep violet
-  S: '#475569', // Slate steel
-  M: '#94a3b8', // Light metal
+const PLAYER_SPRITE_SRC = './assets/sprites/player_pentester.png';
+
+const POC_BALL_PALETTE = Object.freeze({
+  K: '#0f172a',
+  W: '#f8fafc',
+  C: '#38e8ff',
+  R: '#ff5e7e',
+  M: '#94a3b8',
 });
-
-const MONSTER_GRIDS = {
-  xss: [
-    '..KK........KK..',
-    '..KCK......KCK..',
-    '..KCCKKKKKKCCK..',
-    '...KCCCCCCCCK...',
-    '..KCCBBBBBBCCK..',
-    '.KCBKWWKKWWKBCK.',
-    '.KCBKWKCCKWKBCK.',
-    '.KCCBBBBBBBBCCK.',
-    '..KCBBBBBBBBCCK.',
-    '..KCBKWKKWKBCCK.',
-    '...KCBWWWWKBCK..',
-    '..KKCCBBBBCCKK..',
-    '.KCCK.KCCK.KCCK.',
-    '.KCK..KBBK..KCK.',
-    '..K...K..K...K..',
-    '................',
-  ],
-  sqli: [
-    '....KKKKKKKK....',
-    '..KKRRRRRRRRKK..',
-    '.KRRRRRRRRRRRRK.',
-    '.KRDDDDDDDDDDRK.',
-    '.KRKWWKDDKWWKRK.',
-    '.KRKWKDDDDKWKRK.',
-    '.KRRRRDDDDDRRRK.',
-    '.KRKWRWKWWKWRKK.',
-    '..KKWKKWKKWKK...',
-    '..KDDDDDDDDDDK..',
-    '.KDRRRRRRRRRRDK.',
-    '.KDRMMMMMMMMRDK.',
-    '.KDRRRRRRRRRRDK.',
-    '..KKDRRRRRRDKK..',
-    '....KKKKKKKK....',
-    '................',
-  ],
-  idor: [
-    '.....KKKKKK.....',
-    '...KKGGGGGGKK...',
-    '..KGGGGGGGGGGK..',
-    '.KGGEEEEEEEEGGK.',
-    '.KGEKKKKKKKKKEK.',
-    '.KGEKWWWWWWKGEK.',
-    '.KGEKWKCCKWKGEK.',
-    '.KGEKWWWWWWKGEK.',
-    '.KGGEEEEEEEEGGK.',
-    '..KGGGGKKGGGGK..',
-    '...KKGGKKGGKK...',
-    '.....KGKKGK.....',
-    '.....KGGGGK.....',
-    '.....KGKKGK.....',
-    '.....KKKKKK.....',
-    '................',
-  ],
-  auth: [
-    '....KKKKKKKK....',
-    '...KAAAAAAAAK...',
-    '..KAAK....KAAK..',
-    '..KAK......KAK..',
-    '..KAK......KAK..',
-    '.KKAAKKKKKKAAKK.',
-    '.KYYYYYYYYYYYYK.',
-    '.KYAAAAAAAAAYYK.',
-    '.KYAKWKKKKWKAYK.',
-    '.KYAKKRRRRKKAYK.',
-    '.KYAAAAKKAAAAYK.',
-    '.KYAAAAKKAAAAYK.',
-    '.KYYYYYKKYYYYYK.',
-    '..KKKKKKKKKKKK..',
-    '................',
-    '................',
-  ],
-  cors: [
-    '.......KK.......',
-    '......KPPK......',
-    '..KK.KPPPPK.KK..',
-    '.KPPKKPVVPKKPPK.',
-    '.KPVPPPPPPPPVPK.',
-    '..KKPVKWWKVPKK..',
-    '...KPVKCCKVPK...',
-    '..KPPPPVVPPPPK..',
-    '.KPVPKPPPPKPVPK.',
-    '.KPPK.KPPK.KPPK.',
-    '..KK..KVVk..KK..',
-    '......KPPK......',
-    '.....KPVVPK.....',
-    '....KPK..KPK....',
-    '....KK....KK....',
-    '................',
-  ],
-};
-
-// Fix any lowercase typo in cors row 10 safely via uppercase normalization when rendering
-const PENTESTER_BACK_GRID = [
-  '.....KKKKKK.....',
-  '....KSSSSSSK....',
-  '...KSSSSSSSSK...',
-  '...KSSCCCCSSK...',
-  '...KSSSSSSSSK...',
-  '....KSSSSSSK....',
-  '..KKKMMMMMMKKK..',
-  '.KSSMMMMMMMMSSK.',
-  '.KSSMMGGGGMMSSK.',
-  '.KSSMMMMMMMMSSK.',
-  '.KSSMMMMMMMMSSK.',
-  '..KKMMMMMMMMKK..',
-  '...KSSSSSSSSK...',
-  '...KSSKKKKSSK...',
-  '...KSS....SSK...',
-  '...KKK....KKK...',
-];
 
 const POC_BALL_GRID = [
   '....KKKKKKKK....',
@@ -162,19 +43,18 @@ const POC_BALL_GRID = [
   '................',
 ];
 
-function buildScaledSprite(grid, palette, scale = 5) {
-  const size = 16 * scale;
+function buildBallSprite() {
+  const scale = 2;
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = 16 * scale;
+  canvas.height = 16 * scale;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
 
-  for (let y = 0; y < grid.length; y += 1) {
-    const row = grid[y];
+  for (let y = 0; y < POC_BALL_GRID.length; y += 1) {
+    const row = POC_BALL_GRID[y];
     for (let x = 0; x < row.length; x += 1) {
-      const ch = row[x].toUpperCase();
-      const color = palette[ch];
+      const color = POC_BALL_PALETTE[row[x]];
       if (!color) continue;
       ctx.fillStyle = color;
       ctx.fillRect(x * scale, y * scale, scale, scale);
@@ -195,6 +75,7 @@ export class BattleManager {
 
     this.vuln = null;
     this.endpoint = null;
+    this.leader = null;
     this.verification = 100;
     this.wafAlert = 0;
     this.logMessage = '';
@@ -203,33 +84,60 @@ export class BattleManager {
     this.lastMoveEffect = 'neutral';
     this.ballResult = { success: false, shakes: 2 };
 
-    this.sprites = null;
-    this.backSprite = null;
+    this.imageCache = new Map();
     this.ballSprite = null;
   }
 
-  ensureSprites() {
-    if (this.sprites) return;
-    this.sprites = {};
-    for (const [key, grid] of Object.entries(MONSTER_GRIDS)) {
-      this.sprites[key] = buildScaledSprite(grid, MONSTER_PALETTE, 5);
+  getSprite(src) {
+    if (!src) return null;
+    let img = this.imageCache.get(src);
+    if (!img) {
+      img = new Image();
+      img.src = src;
+      this.imageCache.set(src, img);
     }
-    this.backSprite = buildScaledSprite(PENTESTER_BACK_GRID, MONSTER_PALETTE, 5);
-    this.ballSprite = buildScaledSprite(POC_BALL_GRID, MONSTER_PALETTE, 2);
+    return img.complete && img.naturalWidth > 0 ? img : null;
   }
 
-  startEncounter(vuln, endpoint) {
-    this.ensureSprites();
+  preloadAssets(vulnerabilities = [], gymLeaders = []) {
+    if (!this.ballSprite) {
+      this.ballSprite = buildBallSprite();
+    }
+    this.getSprite(PLAYER_SPRITE_SRC);
+    for (const v of vulnerabilities) {
+      if (v.monsterSprite) this.getSprite(v.monsterSprite);
+    }
+    for (const leader of gymLeaders) {
+      this.getSprite(leader.sprite);
+      this.getSprite(leader.badgeSprite);
+      if (leader.ace?.monsterSprite) this.getSprite(leader.ace.monsterSprite);
+    }
+  }
+
+  startEncounter(vuln, endpoint, leader = null) {
+    if (!this.ballSprite) {
+      this.ballSprite = buildBallSprite();
+    }
+    this.getSprite(PLAYER_SPRITE_SRC);
+    if (vuln.monsterSprite) this.getSprite(vuln.monsterSprite);
+    if (leader) {
+      this.getSprite(leader.sprite);
+      this.getSprite(leader.badgeSprite);
+    }
+
     this.active = true;
     this.phase = 'transition';
     this.phaseElapsed = 0;
     this.vuln = vuln;
     this.endpoint = endpoint;
+    this.leader = leader;
     this.verification = 100;
     this.wafAlert = 0;
     this.selectedMoveIndex = 0;
     this.lastMoveEffect = 'neutral';
-    this.logMessage = `A wild ${vuln.name} appeared at ${endpoint.name}!`;
+    this.logMessage = leader
+      ? `Gym Leader ${leader.name} sent out ${vuln.name}!`
+      : `A wild ${vuln.name} appeared at ${endpoint.name}!`;
     this.notify();
   }
 
@@ -239,6 +147,7 @@ export class BattleManager {
       phase: this.phase,
       vuln: this.vuln,
       endpoint: this.endpoint,
+      leader: this.leader,
       verification: this.verification,
       wafAlert: this.wafAlert,
       logMessage: this.logMessage,
@@ -250,13 +159,6 @@ export class BattleManager {
   getCaptureChance() {
     if (this.verification <= 0) return 1;
     return Math.min(0.95, Math.max(0.15, 0.15 + ((100 - this.verification) / 100) * 0.8));
-  }
-
-  moveSelection(delta) {
-    if (this.phase !== 'playerTurn') return;
-    const count = BATTLE_MOVES.length;
-    this.selectedMoveIndex = (this.selectedMoveIndex + delta + count) % count;
-    this.notify();
   }
 
   setSelection(index) {
@@ -326,10 +228,12 @@ export class BattleManager {
 
   finishBattle() {
     const outcome = this.phase;
+    const vuln = this.vuln;
+    const leader = this.leader;
     this.active = false;
     this.phase = 'idle';
     this.notify();
-    this.onExit(outcome, this.vuln);
+    this.onExit(outcome, vuln, leader);
   }
 
   update(dt) {
@@ -365,8 +269,10 @@ export class BattleManager {
       if (this.ballResult.success) {
         this.phase = 'captured';
         this.phaseElapsed = 0;
-        this.logMessage = `Gotcha! ${this.vuln.name} was captured and added to VulnDex!`;
-        this.onCapture(this.vuln);
+        this.logMessage = this.leader
+          ? `Gotcha! Captured ${this.vuln.name} & earned the ${this.leader.badgeName}!`
+          : `Gotcha! ${this.vuln.name} was captured and added to VulnDex!`;
+        this.onCapture(this.vuln, this.leader);
         this.notify();
       } else {
         this.wafAlert = Math.min(100, this.wafAlert + 20);
@@ -386,11 +292,11 @@ export class BattleManager {
   }
 
   renderTransition(ctx, overworldDrawFn) {
+    ctx.imageSmoothingEnabled = false;
     overworldDrawFn();
     const t = this.phaseElapsed;
 
     if (t < 360) {
-      // Rapid classic GBA encounter strobe flashes
       const step = Math.floor(t / 60);
       if (step % 2 === 0) {
         ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
@@ -400,7 +306,6 @@ export class BattleManager {
         ctx.fillRect(0, 0, 640, 480);
       }
     } else {
-      // Horizontal GBA shutter wipe closing into battle
       const progress = Math.min(1, (t - 360) / 360);
       const bandHeight = 32;
       ctx.fillStyle = '#090d16';
@@ -417,7 +322,9 @@ export class BattleManager {
   }
 
   renderBattleArena(ctx, time) {
-    // Crisp cyber-arena sky bands (top 336px above bottom HUD box)
+    ctx.imageSmoothingEnabled = false;
+
+    // Cyber-arena sky bands
     ctx.fillStyle = '#11192b';
     ctx.fillRect(0, 0, 640, 110);
     ctx.fillStyle = '#17233b';
@@ -425,7 +332,6 @@ export class BattleManager {
     ctx.fillStyle = '#1e2f4f';
     ctx.fillRect(0, 200, 640, 64);
 
-    // Subtle pixel network horizon lines
     ctx.fillStyle = 'rgba(56, 232, 255, 0.08)';
     for (let x = 0; x < 640; x += 32) {
       ctx.fillRect(x, 0, 2, 264);
@@ -441,18 +347,36 @@ export class BattleManager {
     ctx.fillRect(0, 264, 640, 4);
 
     // Enemy platform ellipse (top-right)
-    const enemyPlatX = 475;
-    const enemyPlatY = 190;
+    const enemyPlatX = this.leader ? 426 : 472;
+    const enemyPlatY = 196;
     ctx.fillStyle = '#0d1320';
-    ctx.fillRect(enemyPlatX - 78, enemyPlatY - 12, 156, 28);
+    ctx.fillRect(enemyPlatX - 80, enemyPlatY - 12, 160, 28);
     ctx.fillStyle = '#2d3f60';
-    ctx.fillRect(enemyPlatX - 74, enemyPlatY - 10, 148, 22);
+    ctx.fillRect(enemyPlatX - 76, enemyPlatY - 10, 152, 22);
     ctx.fillStyle = this.vuln ? this.vuln.accentColor : '#38e8ff';
-    ctx.fillRect(enemyPlatX - 70, enemyPlatY + 10, 140, 3);
+    ctx.fillRect(enemyPlatX - 72, enemyPlatY + 10, 144, 3);
+
+    // Optional Gym Leader platform beside enemy monster
+    if (this.leader) {
+      const leaderX = 556;
+      const leaderY = 178;
+      ctx.fillStyle = '#0d1320';
+      ctx.fillRect(leaderX - 50, leaderY - 8, 100, 20);
+      ctx.fillStyle = '#263450';
+      ctx.fillRect(leaderX - 46, leaderY - 6, 92, 16);
+      ctx.fillStyle = this.leader.accentColor;
+      ctx.fillRect(leaderX - 44, leaderY + 8, 88, 2);
+
+      const leaderImg = this.getSprite(this.leader.sprite);
+      if (leaderImg) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(leaderImg, leaderX - 48, leaderY - 94, 96, 96);
+      }
+    }
 
     // Player platform ellipse (bottom-left)
     const playerPlatX = 148;
-    const playerPlatY = 304;
+    const playerPlatY = 308;
     ctx.fillStyle = '#0d1320';
     ctx.fillRect(playerPlatX - 80, playerPlatY - 10, 160, 28);
     ctx.fillStyle = '#2c3d5e';
@@ -460,17 +384,19 @@ export class BattleManager {
     ctx.fillStyle = '#38f297';
     ctx.fillRect(playerPlatX - 72, playerPlatY + 12, 144, 3);
 
-    // Player pentester back-sprite (nudges forward during attack)
+    // Player pentester 64x64 PNG scaled 2x -> 128x128 cleanly
     let playerOffsetX = 0;
     if (this.phase === 'attackAnim' && this.phaseElapsed < 160) {
       playerOffsetX = Math.round(Math.sin((this.phaseElapsed / 160) * Math.PI) * 16);
     }
-    ctx.drawImage(this.backSprite, playerPlatX - 40 + playerOffsetX, playerPlatY - 76);
+    const playerImg = this.getSprite(PLAYER_SPRITE_SRC);
+    if (playerImg) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(playerImg, playerPlatX - 64 + playerOffsetX, playerPlatY - 118, 128, 128);
+    }
 
-    // Enemy vulnerability sprite
-    const spriteKey = this.vuln ? this.vuln.spriteType : 'xss';
-    const enemySprite = this.sprites[spriteKey] || this.sprites.xss;
-
+    // Enemy vulnerability 64x64 PNG scaled 2x -> 128x128 cleanly
+    const enemyImg = this.getSprite(this.vuln?.monsterSprite);
     let hideEnemy = false;
     let enemyShakeX = 0;
     let enemyFlash = false;
@@ -489,8 +415,9 @@ export class BattleManager {
       hideEnemy = true;
     }
 
-    if (!hideEnemy && !enemyFlash) {
-      ctx.drawImage(enemySprite, enemyPlatX - 40 + enemyShakeX, enemyPlatY - 84 + hoverY);
+    if (!hideEnemy && !enemyFlash && enemyImg) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(enemyImg, enemyPlatX - 64 + enemyShakeX, enemyPlatY - 120 + hoverY, 128, 128);
     }
 
     // Attack impact spark pixels
@@ -503,43 +430,51 @@ export class BattleManager {
             : '#38e8ff';
       ctx.fillStyle = sparkColor;
       const spread = Math.round((this.phaseElapsed - 110) * 0.14);
-      ctx.fillRect(enemyPlatX - 24 - spread, enemyPlatY - 56, 8, 8);
-      ctx.fillRect(enemyPlatX + 18 + spread, enemyPlatY - 38, 8, 8);
-      ctx.fillRect(enemyPlatX - 4, enemyPlatY - 72 - spread, 8, 8);
+      ctx.fillRect(enemyPlatX - 28 - spread, enemyPlatY - 64, 8, 8);
+      ctx.fillRect(enemyPlatX + 20 + spread, enemyPlatY - 42, 8, 8);
+      ctx.fillRect(enemyPlatX - 4, enemyPlatY - 82 - spread, 8, 8);
     }
 
-    // PoC Ball throw & shake animation
+    // PoC Ball throw, shake, and captured Gym Badge showcase
     if (this.phase === 'ballAnim' || this.phase === 'captured') {
       let bx = enemyPlatX - 16;
-      let by = enemyPlatY - 22;
+      let by = enemyPlatY - 24;
 
       if (this.phase === 'ballAnim') {
         if (this.phaseElapsed < 360) {
           const arcT = this.phaseElapsed / 360;
           bx = Math.round(148 + (enemyPlatX - 16 - 148) * arcT);
-          const linearY = 260 + (enemyPlatY - 22 - 260) * arcT;
+          const linearY = 260 + (enemyPlatY - 24 - 260) * arcT;
           by = Math.round(linearY - Math.sin(arcT * Math.PI) * 90);
         } else {
-          // Shake on enemy platform
           const shakeT = this.phaseElapsed - 360;
-          const shakePhase = Math.sin(shakeT * 0.025) * 4;
-          bx += Math.round(shakePhase);
+          bx += Math.round(Math.sin(shakeT * 0.025) * 4);
         }
       }
 
-      ctx.drawImage(this.ballSprite, bx, by);
+      if (this.ballSprite) {
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(this.ballSprite, bx, by);
+      }
 
       if (this.phase === 'captured') {
-        // Capture success stars
         ctx.fillStyle = '#38f297';
         ctx.fillRect(bx - 12, by - 10, 6, 6);
         ctx.fillRect(bx + 36, by - 12, 6, 6);
         ctx.fillStyle = '#fde047';
         ctx.fillRect(bx + 12, by - 20, 6, 6);
+
+        if (this.leader) {
+          const badgeImg = this.getSprite(this.leader.badgeSprite);
+          if (badgeImg) {
+            ctx.imageSmoothingEnabled = false;
+            const badgeBob = Math.round(Math.sin(time * 0.006) * 3);
+            ctx.drawImage(badgeImg, bx - 16, by - 88 + badgeBob, 64, 64);
+          }
+        }
       }
     }
 
-    // Subtle red WAF warning flash on high alert or blocked
     if (
       (this.phase === 'attackAnim' && this.lastMoveEffect === 'noisy' && this.phaseElapsed < 280) ||
       this.phase === 'blocked'
@@ -551,6 +486,7 @@ export class BattleManager {
 
   render(ctx, time, overworldDrawFn) {
     if (!this.active) return false;
+    ctx.imageSmoothingEnabled = false;
 
     if (this.phase === 'transition') {
       this.renderTransition(ctx, overworldDrawFn);

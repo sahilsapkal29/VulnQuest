@@ -3,15 +3,16 @@ import {
   MAP_COLS,
   MAP_ROWS,
   PLAYER_SPAWN,
-  GYM_LEADERS,
   isSolid,
   getEndpointAt,
   getGymLeaderAt,
+  getGymPortalAt,
+  isGymUnlocked,
   preloadOverworldSprites,
   renderMap,
   renderPlayerSprite,
 } from './engine/map.js';
-import { BattleManager, BATTLE_MOVES } from './engine/battle.js';
+import { BattleManager } from './engine/battle.js';
 
 const MOVE_DURATION_MS = 155;
 const BUMP_DURATION_MS = 140;
@@ -53,9 +54,6 @@ function resolveDirection(event) {
   return null;
 }
 
-/**
- * Manages the Pokémon FireRed-style bottom overworld GBA dialogue box.
- */
 class DialogueController {
   constructor() {
     this.boxEl = document.getElementById('dialogue-box');
@@ -113,9 +111,6 @@ class DialogueController {
   }
 }
 
-/**
- * Manages the VulnDex Pokédex-style modal and captured vulnerability registry.
- */
 class VulnDexController {
   constructor(vulnerabilities) {
     this.vulnerabilities = vulnerabilities;
@@ -137,11 +132,10 @@ class VulnDexController {
 
   addCapturedById(vulnId) {
     if (!vulnId) return;
-    this.caughtIds.add(vulnId);
     const idx = this.vulnerabilities.findIndex((item) => item.id === vulnId);
-    if (idx !== -1) {
-      this.selectedIndex = idx;
-    }
+    if (idx === -1) return;
+    this.caughtIds.add(vulnId);
+    this.selectedIndex = idx;
     this.updateCounters();
     if (this.open) {
       this.render();
@@ -267,10 +261,10 @@ class VulnDexController {
   }
 }
 
-async function loadVulnerabilities() {
-  const response = await fetch('./data/vulnerabilities.json');
+async function fetchJson(path) {
+  const response = await fetch(path);
   if (!response.ok) {
-    throw new Error(`Failed to load vulnerabilities.json (${response.status})`);
+    throw new Error(`Failed to load ${path} (${response.status})`);
   }
   return response.json();
 }
@@ -282,11 +276,12 @@ async function initGame() {
 
   const hudBarEl = document.getElementById('hud-bar');
   const scanCounterEl = document.getElementById('scan-counter');
-  const badgeIcons = Array.from(document.querySelectorAll('#badge-tray .hud-badge-icon'));
+  const badgeSlots = Array.from(document.querySelectorAll('#badge-case .badge-slot'));
 
   // Battle UI DOM refs
   const battleUiEl = document.getElementById('battle-ui');
   const enemyNameEl = document.getElementById('enemy-name');
+  const enemyStageBadgeEl = document.getElementById('enemy-stage-badge');
   const enemySeverityEl = document.getElementById('enemy-severity');
   const enemyCategoryEl = document.getElementById('enemy-category');
   const verifBarEl = document.getElementById('verification-bar');
@@ -294,17 +289,26 @@ async function initGame() {
   const wafBarEl = document.getElementById('waf-bar');
   const wafValEl = document.getElementById('waf-value');
   const captureOddsEl = document.getElementById('capture-odds');
+  const wafRuleBadgeEl = document.getElementById('waf-rule-badge');
+  const artifactBadgeEl = document.getElementById('artifact-badge');
   const battleLogEl = document.getElementById('battle-log');
   const battleContinueBtn = document.getElementById('battle-continue-btn');
   const moveButtons = Array.from(document.querySelectorAll('#battle-moves .move-btn'));
+  const artifactMoveBtn = document.getElementById('artifact-move-btn');
+  const artifactMoveTitleEl = document.getElementById('artifact-move-title');
 
   let vulnerabilities = [];
+  let bosses = [];
   try {
-    vulnerabilities = await loadVulnerabilities();
+    [vulnerabilities, bosses] = await Promise.all([
+      fetchJson('./data/vulnerabilities.json'),
+      fetchJson('./data/bosses.json'),
+    ]);
   } catch (err) {
     console.error(err);
   }
 
+  const bossById = new Map(bosses.map((boss) => [boss.id, boss]));
   const dialogue = new DialogueController();
   const vulndex = new VulnDexController(vulnerabilities);
 
@@ -339,9 +343,9 @@ async function initGame() {
     scanCounterEl.textContent = `ENDPOINTS: ${scannedIds.size}/3`;
   }
 
-  function updateBadgeTray() {
-    for (const img of badgeIcons) {
-      img.classList.toggle('earned', earnedBadges.has(img.dataset.badge));
+  function updateBadgeCase() {
+    for (const slot of badgeSlots) {
+      slot.classList.toggle('earned', earnedBadges.has(slot.dataset.badge));
     }
   }
 
@@ -370,12 +374,19 @@ async function initGame() {
 
     if (!showOverlay || !state.vuln) return;
 
-    enemyNameEl.textContent = state.leader
-      ? `${state.vuln.name} (${state.leader.name})`
+    enemyNameEl.textContent = state.boss
+      ? `${state.vuln.name}`
       : state.vuln.name;
-    enemyCategoryEl.textContent = state.leader
-      ? `${state.leader.title} • ${state.vuln.owaspCategory}`
+    enemyCategoryEl.textContent = state.boss
+      ? `GYM ${state.boss.gymNumber} (${state.boss.leaderName}) • ${state.vuln.owaspCategory}`
       : `${state.vuln.owaspCategory} • ${state.endpoint.route}`;
+
+    if (state.boss) {
+      enemyStageBadgeEl.textContent = `STAGE ${state.stageIndex + 1}/${state.totalStages}`;
+      enemyStageBadgeEl.classList.add('visible');
+    } else {
+      enemyStageBadgeEl.classList.remove('visible');
+    }
 
     const sevLower = state.vuln.severity.toLowerCase();
     enemySeverityEl.textContent = state.vuln.severity;
@@ -390,10 +401,38 @@ async function initGame() {
     wafValEl.textContent = `${state.wafAlert}%`;
 
     captureOddsEl.textContent = `PoC: ${Math.round(state.captureOdds * 100)}%`;
+
+    if (state.boss) {
+      wafRuleBadgeEl.textContent = `${state.boss.wafRuleName.toUpperCase()}: ${state.ruleStatus}`;
+      const alertActive = /THROTTLED|BLOCKED|MARKED|CORRELATED/i.test(state.ruleStatus);
+      wafRuleBadgeEl.className = `waf-rule-badge${alertActive ? ' alert' : ''}`;
+    } else {
+      wafRuleBadgeEl.textContent = 'WAF: STANDARD';
+      wafRuleBadgeEl.className = 'waf-rule-badge';
+    }
+
+    if (state.unlockedArtifacts.length > 0) {
+      const latest = state.unlockedArtifacts[state.unlockedArtifacts.length - 1];
+      artifactBadgeEl.textContent = `KEY: ${latest}`;
+      artifactBadgeEl.classList.add('visible');
+    } else {
+      artifactBadgeEl.classList.remove('visible');
+    }
+
+    if (state.activeArtifactMove) {
+      artifactMoveTitleEl.textContent = state.activeArtifactMove.name;
+      artifactMoveBtn.classList.add('visible');
+    } else {
+      artifactMoveBtn.classList.remove('visible');
+    }
+
     battleLogEl.textContent = state.logMessage;
 
-    const ended = state.phase === 'captured' || state.phase === 'blocked';
-    battleContinueBtn.classList.toggle('visible', ended);
+    const showContinue =
+      state.phase === 'stageClear' || state.phase === 'captured' || state.phase === 'blocked';
+    battleContinueBtn.textContent =
+      state.phase === 'stageClear' ? 'NEXT STAGE [SPACE]' : 'RETURN TO HQ [SPACE]';
+    battleContinueBtn.classList.toggle('visible', showContinue);
 
     const canAct = state.phase === 'playerTurn';
     moveButtons.forEach((btn, idx) => {
@@ -404,27 +443,25 @@ async function initGame() {
 
   const battle = new BattleManager({
     onStateChange: syncBattleUI,
-    onCapture: (vuln, leader) => {
-      if (leader) {
-        earnedBadges.add(leader.badgeId);
-        updateBadgeTray();
-        vulndex.addCapturedById(leader.linkedVulnId);
-      } else {
-        vulndex.addCapturedById(vuln.id);
+    onCapture: (vuln, boss, isFinalStage) => {
+      vulndex.addCapturedById(vuln.id);
+      if (boss && isFinalStage) {
+        earnedBadges.add(boss.badgeId);
+        updateBadgeCase();
       }
     },
-    onExit: (outcome, vuln, leader) => {
+    onExit: (outcome, vuln, boss) => {
       if (outcome === 'captured') {
         dialogue.show(
-          leader ? `BADGE // ${leader.badgeName.toUpperCase()}` : 'VULNDEX // CAPTURED',
-          leader
-            ? `Defeated Gym Leader ${leader.name} & earned the ${leader.badgeName}! (${earnedBadges.size}/4 Badges)`
+          boss ? `BADGE // ${boss.badgeName.toUpperCase()}` : 'VULNDEX // CAPTURED',
+          boss
+            ? `Defeated Leader ${boss.leaderName} in ${boss.portalName} and earned the ${boss.badgeName}! (${earnedBadges.size}/4 Badges)`
             : `Logged ${vuln.name} (${vulndex.caughtIds.size}/${vulnerabilities.length} caught). Press [V] to inspect VulnDex.`
         );
       } else if (outcome === 'blocked') {
         dialogue.show(
           'WAF // IP BLOCKED',
-          'WAF hit 100% alert and dropped your session! IP rotated — step onto an endpoint or challenge a Gym Leader to retry.'
+          'WAF hit 100% alert and dropped your session! IP rotated — step onto an endpoint or portal to retry.'
         );
       }
       canvas.focus({ preventScroll: true });
@@ -432,13 +469,45 @@ async function initGame() {
   });
 
   preloadOverworldSprites();
-  battle.preloadAssets(vulnerabilities, GYM_LEADERS);
+  battle.preloadAssets(vulnerabilities, bosses);
 
   moveButtons.forEach((btn, idx) => {
     btn.addEventListener('mouseenter', () => battle.setSelection(idx));
     btn.addEventListener('click', () => battle.executeMove(idx));
   });
-  battleContinueBtn.addEventListener('click', () => battle.finishBattle());
+  battleContinueBtn.addEventListener('click', () => {
+    if (battle.phase === 'stageClear') {
+      battle.advanceToNextStage();
+    } else {
+      battle.finishBattle();
+    }
+  });
+
+  function showLockedMessage(gymLike) {
+    dialogue.show(
+      `LOCKED // GYM ${gymLike.gymNumber}`,
+      `GYM ${gymLike.gymNumber} (${gymLike.portalName}) is locked! Earn the ${gymLike.requiredBadgeName} from Leader ${gymLike.requiredLeaderName} first.`
+    );
+  }
+
+  function triggerGymPortal(gymId) {
+    const boss = bossById.get(gymId);
+    if (!boss) return;
+    if (!isGymUnlocked(boss, earnedBadges)) {
+      const portal = getGymPortalAt(player.tileX, player.tileY);
+      const reqLeader = portal?.requiredLeaderName || 'previous Gym Leader';
+      const reqBadge = portal?.requiredBadgeName || 'previous badge';
+      dialogue.show(
+        `LOCKED // GYM ${boss.gymNumber}`,
+        `GYM ${boss.gymNumber} (${boss.portalName}) is locked! Earn the ${reqBadge} from Leader ${reqLeader} first.`
+      );
+      return;
+    }
+
+    clearInputs();
+    dialogue.hide();
+    battle.startBossBattle(boss);
+  }
 
   function triggerEndpointEncounter(endpoint) {
     scannedIds.add(endpoint.id);
@@ -448,7 +517,7 @@ async function initGame() {
 
     const vuln = pickVulnerabilityForEndpoint(endpoint);
     if (vuln) {
-      battle.startEncounter(vuln, endpoint, null);
+      battle.startEncounter(vuln, endpoint);
     } else {
       dialogue.show(
         `SCAN // ${endpoint.name.toUpperCase()}`,
@@ -457,35 +526,43 @@ async function initGame() {
     }
   }
 
-  function triggerGymLeaderBattle(leader) {
-    clearInputs();
-    dialogue.hide();
-    battle.startEncounter(
-      leader.ace,
-      { name: `${leader.name}'s Station`, route: leader.title },
-      leader
-    );
-  }
-
   function attemptStep(dir) {
     player.dir = dir;
     const { dx, dy } = DIR_DELTAS[dir];
     const nextCol = player.tileX + dx;
     const nextRow = player.tileY + dy;
 
+    const lockedPortal = getGymPortalAt(nextCol, nextRow);
+    if (lockedPortal && !isGymUnlocked(lockedPortal, earnedBadges)) {
+      queuedDirs.length = 0;
+      player.bumpTimer = BUMP_DURATION_MS;
+      player.bumpDir = dir;
+      showLockedMessage(lockedPortal);
+      return;
+    }
+
     const leader = getGymLeaderAt(nextCol, nextRow);
     if (leader) {
       queuedDirs.length = 0;
       player.bumpTimer = BUMP_DURATION_MS;
       player.bumpDir = dir;
-      dialogue.show(
-        `GYM LEADER // ${leader.name.toUpperCase()}`,
-        `${leader.name} (${leader.title}) awaits! Press [SPACE] to battle ${leader.ace.name} for the ${leader.badgeName}.`
-      );
+      if (!isGymUnlocked(leader, earnedBadges)) {
+        showLockedMessage({
+          gymNumber: leader.gymNumber,
+          portalName: leader.title,
+          requiredBadgeName: leader.requiredBadgeName,
+          requiredLeaderName: leader.requiredLeaderName,
+        });
+      } else {
+        dialogue.show(
+          `GYM ${leader.gymNumber} // ${leader.name.toUpperCase()}`,
+          `Leader ${leader.name} (${leader.title}) awaits! Press [SPACE] or step on the GYM ${leader.gymNumber} portal.`
+        );
+      }
       return;
     }
 
-    if (isSolid(nextCol, nextRow)) {
+    if (isSolid(nextCol, nextRow, earnedBadges)) {
       queuedDirs.length = 0;
       player.bumpTimer = BUMP_DURATION_MS;
       player.bumpDir = dir;
@@ -513,6 +590,12 @@ async function initGame() {
     player.pixelX = player.targetX;
     player.pixelY = player.targetY;
 
+    const portal = getGymPortalAt(player.tileX, player.tileY);
+    if (portal) {
+      triggerGymPortal(portal.gymId);
+      return;
+    }
+
     const endpoint = getEndpointAt(player.tileX, player.tileY);
     if (endpoint) {
       triggerEndpointEncounter(endpoint);
@@ -523,7 +606,22 @@ async function initGame() {
     const { dx, dy } = DIR_DELTAS[player.dir];
     const facingLeader = getGymLeaderAt(player.tileX + dx, player.tileY + dy);
     if (facingLeader) {
-      triggerGymLeaderBattle(facingLeader);
+      if (!isGymUnlocked(facingLeader, earnedBadges)) {
+        showLockedMessage({
+          gymNumber: facingLeader.gymNumber,
+          portalName: facingLeader.title,
+          requiredBadgeName: facingLeader.requiredBadgeName,
+          requiredLeaderName: facingLeader.requiredLeaderName,
+        });
+      } else {
+        triggerGymPortal(facingLeader.id);
+      }
+      return;
+    }
+
+    const facingPortal = getGymPortalAt(player.tileX + dx, player.tileY + dy);
+    if (facingPortal && !isGymUnlocked(facingPortal, earnedBadges)) {
+      showLockedMessage(facingPortal);
       return;
     }
 
@@ -533,6 +631,12 @@ async function initGame() {
       } else {
         dialogue.hide();
       }
+      return;
+    }
+
+    const standingPortal = getGymPortalAt(player.tileX, player.tileY);
+    if (standingPortal) {
+      triggerGymPortal(standingPortal.gymId);
       return;
     }
 
@@ -553,7 +657,8 @@ async function initGame() {
       return;
     }
 
-    if (e.key >= '1' && e.key <= String(BATTLE_MOVES.length)) {
+    const moves = battle.getAvailableMoves();
+    if (e.key >= '1' && e.key <= String(moves.length)) {
       e.preventDefault();
       if (!e.repeat) {
         battle.executeMove(Number(e.key) - 1);
@@ -565,10 +670,18 @@ async function initGame() {
     if (dir) {
       e.preventDefault();
       if (!e.repeat && battle.phase === 'playerTurn') {
+        const cur = battle.selectedMoveIndex;
+        const hasArtifact = moves.length > 4;
         if (dir === 'left' || dir === 'right') {
-          battle.setSelection(battle.selectedMoveIndex ^ 1);
-        } else {
-          battle.setSelection(battle.selectedMoveIndex ^ 2);
+          if (cur < 4) battle.setSelection(cur ^ 1);
+        } else if (dir === 'down') {
+          if (cur < 2) battle.setSelection(cur + 2);
+          else if (hasArtifact && cur < 4) battle.setSelection(4);
+          else battle.setSelection(cur % 2);
+        } else if (dir === 'up') {
+          if (cur === 4) battle.setSelection(2);
+          else if (cur >= 2) battle.setSelection(cur - 2);
+          else battle.setSelection(hasArtifact ? 4 : cur + 2);
         }
       }
       return;
@@ -670,10 +783,10 @@ async function initGame() {
 
   dialogue.show(
     'SYS // STARTUP HQ',
-    'Step on a glowing endpoint or press [SPACE] facing Clara, Vikram, Maya, or Marcus to battle!'
+    'Enter GYM 1 (Clara) or probe glowing endpoints! Earn badges sequentially to unlock Gyms 2-4.'
   );
   updateScanCounter();
-  updateBadgeTray();
+  updateBadgeCase();
 
   function update(dt) {
     if (vulndex.open) {

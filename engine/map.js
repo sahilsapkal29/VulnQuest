@@ -1,6 +1,6 @@
 /**
- * Startup HQ tilemap, collision lookup, Gym Leaders, animated endpoints,
- * and crisp 16-bit PNG sprite rendering for VulnQuest (20x15 x 32px -> 640x480).
+ * Startup HQ tilemap, collision lookup, Gym Leaders, Gym Portals,
+ * animated endpoints, and crisp 16-bit PNG sprite rendering.
  */
 
 export const TILE_SIZE = 32;
@@ -48,9 +48,6 @@ export const MAP_GRID = [
   [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
 ];
 
-/**
- * Three glowing animated Vulnerable Endpoint zones in Startup HQ.
- */
 export const ENDPOINTS = [
   {
     id: 'login-terminal',
@@ -90,117 +87,141 @@ export const ENDPOINTS = [
   },
 ];
 
-/**
- * Four Gym Leaders stationed in Startup HQ with their Ace vulnerability monsters & badges.
- */
 export const GYM_LEADERS = [
   {
-    id: 'clara',
+    id: 'gym-1',
+    gymNumber: 1,
     name: 'Clara',
-    title: 'Frontend Gym Leader',
+    title: 'E-Commerce Portal',
     col: 2,
     row: 3,
     sprite: './assets/sprites/leader_clara.png',
     badgeId: 'sanitizer',
     badgeName: 'Sanitizer Badge',
     badgeSprite: './assets/sprites/badge_sanitizer.png',
+    requiredBadgeId: null,
+    requiredBadgeName: null,
+    requiredLeaderName: null,
     accentColor: '#38e8ff',
-    linkedVulnId: 'reflected-xss',
-    ace: {
-      id: 'ace-negacart',
-      name: 'Negacart',
-      owaspCategory: 'A03:2021 - DOM & Logic Tampering',
-      severity: 'High',
-      weakMoves: ['Fuzz Payload'],
-      noisyMoves: ['Recon Scan'],
-      pocSummary: 'Bypassed client-side checkout sanitizer and injected negative cart prices alongside reflected DOM scripts.',
-      remediation: 'Recalculate prices strictly server-side and enforce contextual HTML encoding with a strict CSP.',
-      monsterSprite: './assets/sprites/monster_negacart.png',
-      accentColor: '#38e8ff',
-    },
   },
   {
-    id: 'vikram',
+    id: 'gym-2',
+    gymNumber: 2,
     name: 'Vikram',
-    title: 'API Timing Gym Leader',
+    title: 'FinTech API',
     col: 17,
     row: 3,
     sprite: './assets/sprites/leader_vikram.png',
     badgeId: 'token',
     badgeName: 'Token Badge',
     badgeSprite: './assets/sprites/badge_token.png',
+    requiredBadgeId: 'sanitizer',
+    requiredBadgeName: 'Sanitizer Badge',
+    requiredLeaderName: 'Clara',
     accentColor: '#38f297',
-    linkedVulnId: 'idor',
-    ace: {
-      id: 'ace-chronosplit',
-      name: 'Chronosplit',
-      owaspCategory: 'A01:2021 - Race Condition & IDOR',
-      severity: 'High',
-      weakMoves: ['Burp Intercept'],
-      noisyMoves: ['Fuzz Payload'],
-      pocSummary: 'Replayed concurrent single-use voucher requests via Burp Repeater before the DB transaction committed.',
-      remediation: 'Use atomic database transactions with row-level locks and strict per-user idempotency keys.',
-      monsterSprite: './assets/sprites/monster_chronosplit.png',
-      accentColor: '#38f297',
-    },
   },
   {
-    id: 'maya',
+    id: 'gym-3',
+    gymNumber: 3,
     name: 'Maya',
-    title: 'Identity Gym Leader',
+    title: 'Cloud IAM',
     col: 4,
     row: 9,
     sprite: './assets/sprites/leader_maya.png',
     badgeId: 'metadata',
     badgeName: 'Metadata Badge',
     badgeSprite: './assets/sprites/badge_metadata.png',
+    requiredBadgeId: 'token',
+    requiredBadgeName: 'Token Badge',
+    requiredLeaderName: 'Vikram',
     accentColor: '#facc15',
-    linkedVulnId: 'broken-auth',
-    ace: {
-      id: 'ace-passwraith',
-      name: 'Passwraith',
-      owaspCategory: 'A07:2021 - Broken Auth & Tokens',
-      severity: 'Critical',
-      weakMoves: ['Burp Intercept'],
-      noisyMoves: ['Fuzz Payload'],
-      pocSummary: 'Forged admin JWT metadata with weak signing keys and replayed unrevoked session tokens.',
-      remediation: 'Enforce strong asymmetric JWT validation, short token TTLs, and HttpOnly/Secure/SameSite cookies.',
-      monsterSprite: './assets/sprites/monster_passwraith.png',
-      accentColor: '#facc15',
-    },
   },
   {
-    id: 'marcus',
+    id: 'gym-4',
+    gymNumber: 4,
     name: 'Marcus',
-    title: 'Domain Admin Leader',
+    title: 'Active Directory',
     col: 16,
     row: 9,
     sprite: './assets/sprites/leader_marcus.png',
     badgeId: 'domain-admin',
     badgeName: 'Domain Admin Badge',
     badgeSprite: './assets/sprites/badge_domain_admin.png',
+    requiredBadgeId: 'metadata',
+    requiredBadgeName: 'Metadata Badge',
+    requiredLeaderName: 'Maya',
     accentColor: '#ff5e7e',
-    linkedVulnId: 'sql-injection',
-    ace: {
-      id: 'ace-goldsync',
-      name: 'Goldsync',
-      owaspCategory: 'A03:2021 - Injection & PrivEsc',
-      severity: 'Critical',
-      weakMoves: ['Fuzz Payload'],
-      noisyMoves: ['Recon Scan'],
-      pocSummary: 'Escalated from parameterized DB read to full infrastructure replication credentials via stacked SQL queries.',
-      remediation: 'Use prepared statements, isolate DB privileges, and restrict replication roles via least privilege.',
-      monsterSprite: './assets/sprites/monster_goldsync.png',
-      accentColor: '#ff5e7e',
-    },
+  },
+];
+
+/**
+ * 4 sequential Gym Portal doors/pads directly in front of each Gym Leader.
+ */
+export const GYM_PORTALS = [
+  {
+    gymId: 'gym-1',
+    gymNumber: 1,
+    shortLabel: 'GYM 1',
+    portalName: 'E-Commerce Portal',
+    leaderName: 'Clara',
+    col: 2,
+    row: 4,
+    badgeId: 'sanitizer',
+    requiredBadgeId: null,
+    requiredBadgeName: null,
+    requiredLeaderName: null,
+    accentColor: '#38e8ff',
+    glowRgba: 'rgba(56, 232, 255, ',
+  },
+  {
+    gymId: 'gym-2',
+    gymNumber: 2,
+    shortLabel: 'GYM 2',
+    portalName: 'FinTech API',
+    leaderName: 'Vikram',
+    col: 17,
+    row: 4,
+    badgeId: 'token',
+    requiredBadgeId: 'sanitizer',
+    requiredBadgeName: 'Sanitizer Badge',
+    requiredLeaderName: 'Clara',
+    accentColor: '#38f297',
+    glowRgba: 'rgba(56, 242, 151, ',
+  },
+  {
+    gymId: 'gym-3',
+    gymNumber: 3,
+    shortLabel: 'GYM 3',
+    portalName: 'Cloud IAM',
+    leaderName: 'Maya',
+    col: 4,
+    row: 10,
+    badgeId: 'metadata',
+    requiredBadgeId: 'token',
+    requiredBadgeName: 'Token Badge',
+    requiredLeaderName: 'Vikram',
+    accentColor: '#facc15',
+    glowRgba: 'rgba(250, 204, 21, ',
+  },
+  {
+    gymId: 'gym-4',
+    gymNumber: 4,
+    shortLabel: 'GYM 4',
+    portalName: 'Active Directory',
+    leaderName: 'Marcus',
+    col: 16,
+    row: 10,
+    badgeId: 'domain-admin',
+    requiredBadgeId: 'metadata',
+    requiredBadgeName: 'Metadata Badge',
+    requiredLeaderName: 'Maya',
+    accentColor: '#ff5e7e',
+    glowRgba: 'rgba(255, 94, 126, ',
   },
 ];
 
 const imageCache = new Map();
 
-/**
- * Loads and caches a crisp pixel-art PNG Image by relative URL.
- */
 export function getSpriteImage(src) {
   if (!src) return null;
   let img = imageCache.get(src);
@@ -212,9 +233,6 @@ export function getSpriteImage(src) {
   return img.complete && img.naturalWidth > 0 ? img : null;
 }
 
-/**
- * Preloads all overworld sprites (player, gym leaders, badges).
- */
 export function preloadOverworldSprites() {
   getSpriteImage('./assets/sprites/player_pentester.png');
   for (const leader of GYM_LEADERS) {
@@ -239,8 +257,31 @@ export function getGymLeaderAt(col, row) {
   return null;
 }
 
-export function isSolid(col, row) {
-  return SOLID_TILES.has(getTileAt(col, row)) || getGymLeaderAt(col, row) !== null;
+export function getGymPortalAt(col, row) {
+  for (const portal of GYM_PORTALS) {
+    if (portal.col === col && portal.row === row) {
+      return portal;
+    }
+  }
+  return null;
+}
+
+export function isGymUnlocked(gymOrPortal, earnedBadges = new Set()) {
+  if (!gymOrPortal || !gymOrPortal.requiredBadgeId) {
+    return true;
+  }
+  return earnedBadges.has(gymOrPortal.requiredBadgeId);
+}
+
+export function isSolid(col, row, earnedBadges = new Set()) {
+  if (SOLID_TILES.has(getTileAt(col, row)) || getGymLeaderAt(col, row) !== null) {
+    return true;
+  }
+  const portal = getGymPortalAt(col, row);
+  if (portal && !isGymUnlocked(portal, earnedBadges)) {
+    return true;
+  }
+  return false;
 }
 
 export function getEndpointAt(col, row) {
@@ -543,14 +584,66 @@ function renderEndpointZone(ctx, endpoint, time, isScanned) {
 }
 
 /**
- * Renders an overworld Gym Leader PNG sprite with crisp nearest-neighbor scaling.
+ * Renders a Gym Portal door/pad (glowing vortex when unlocked, crimson seal when locked).
  */
+function renderGymPortal(ctx, portal, time, unlocked, cleared) {
+  const x = portal.col * TILE_SIZE;
+  const y = portal.row * TILE_SIZE;
+  const pulse = Math.round((0.5 + 0.5 * Math.sin(time * 0.006 + portal.gymNumber)) * 4) / 4;
+
+  // Metallic GBA portal archway frame
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(x + 1, y + 1, 30, 30);
+  ctx.fillStyle = unlocked ? (cleared ? '#fde047' : portal.accentColor) : '#475569';
+  ctx.fillRect(x + 2, y + 2, 28, 28);
+  ctx.fillStyle = '#141b2b';
+  ctx.fillRect(x + 4, y + 4, 24, 24);
+
+  if (!unlocked) {
+    // Locked steel door + crimson laser seal + padlock icon
+    ctx.fillStyle = '#263044';
+    ctx.fillRect(x + 6, y + 6, 20, 20);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(x + 6, y + 11, 20, 2);
+    ctx.fillRect(x + 6, y + 19, 20, 2);
+    // Lock glyph
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x + 13, y + 9, 6, 4);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(x + 11, y + 13, 10, 9);
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(x + 15, y + 15, 2, 4);
+  } else {
+    // Swirling unlocked GBA portal vortex
+    ctx.fillStyle = `${portal.glowRgba}${(0.3 + pulse * 0.35).toFixed(2)})`;
+    ctx.fillRect(x + 5, y + 5, 22, 22);
+    const ringInset = pulse > 0.5 ? 7 : 9;
+    ctx.fillStyle = cleared ? '#fde047' : portal.accentColor;
+    ctx.fillRect(x + ringInset, y + ringInset, 32 - ringInset * 2, 32 - ringInset * 2);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(x + 14, y + 14, 4, 4);
+  }
+
+  // Portal tag (`G1`, `G2`, etc.)
+  const label = cleared ? `G${portal.gymNumber} OK` : unlocked ? `GYM ${portal.gymNumber}` : `G${portal.gymNumber} LOCK`;
+  const pillW = label.length * 5 + 6;
+  const pillX = Math.round(x + (TILE_SIZE - pillW) / 2);
+  const pillY = y + TILE_SIZE - 1;
+
+  ctx.fillStyle = 'rgba(13, 17, 27, 0.92)';
+  ctx.fillRect(pillX, pillY, pillW, 10);
+  ctx.fillStyle = cleared ? '#fde047' : unlocked ? portal.accentColor : '#ef4444';
+  ctx.fillRect(pillX, pillY, pillW, 1);
+  ctx.font = 'bold 8px "Courier New", monospace';
+  ctx.textBaseline = 'top';
+  ctx.fillText(label, pillX + 3, pillY + 2);
+}
+
 function renderGymLeader(ctx, leader, time, isDefeated) {
   const x = leader.col * TILE_SIZE;
   const y = leader.row * TILE_SIZE;
   const img = getSpriteImage(leader.sprite);
 
-  // Subtle floor ring under Gym Leader
   ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
   ctx.fillRect(x + 6, y + 26, 20, 5);
 
@@ -563,12 +656,11 @@ function renderGymLeader(ctx, leader, time, isDefeated) {
     ctx.fillRect(x + 8, y + 4, 16, 22);
   }
 
-  // Nameplate tag below Gym Leader
   const name = leader.name.toUpperCase();
   const badgeExtra = isDefeated ? 10 : 0;
   const pillW = name.length * 5 + 8 + badgeExtra;
   const pillX = Math.round(x + (TILE_SIZE - pillW) / 2);
-  const pillY = y + TILE_SIZE - 1;
+  const pillY = y - 10;
 
   ctx.fillStyle = 'rgba(13, 17, 27, 0.9)';
   ctx.fillRect(pillX, pillY, pillW, 10);
@@ -587,9 +679,6 @@ function renderGymLeader(ctx, leader, time, isDefeated) {
   }
 }
 
-/**
- * Renders the player pentester PNG sprite on the overworld with pixel-crisp scaling.
- */
 export function renderPlayerSprite(ctx, player, dirDeltas, moveDurationMs, bumpDurationMs) {
   ctx.imageSmoothingEnabled = false;
 
@@ -613,7 +702,6 @@ export function renderPlayerSprite(ctx, player, dirDeltas, moveDurationMs, bumpD
   const baseX = Math.round(player.pixelX) + bumpOffsetX;
   const baseY = Math.round(player.pixelY) + bumpOffsetY;
 
-  // Ground shadow
   ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
   ctx.fillRect(Math.round(player.pixelX) + 6, Math.round(player.pixelY) + 26, 20, 5);
 
@@ -639,9 +727,6 @@ export function renderPlayerSprite(ctx, player, dirDeltas, moveDurationMs, bumpD
   }
 }
 
-/**
- * Renders the full 20x15 Startup HQ map, endpoints, and Gym Leaders.
- */
 export function renderMap(ctx, time, scannedIds = new Set(), earnedBadges = new Set()) {
   ctx.imageSmoothingEnabled = false;
   const atlas = ensureAtlas();
@@ -688,6 +773,12 @@ export function renderMap(ctx, time, scannedIds = new Set(), earnedBadges = new 
 
   for (const endpoint of ENDPOINTS) {
     renderEndpointZone(ctx, endpoint, time, scannedIds.has(endpoint.id));
+  }
+
+  for (const portal of GYM_PORTALS) {
+    const unlocked = isGymUnlocked(portal, earnedBadges);
+    const cleared = earnedBadges.has(portal.badgeId);
+    renderGymPortal(ctx, portal, time, unlocked, cleared);
   }
 
   for (const leader of GYM_LEADERS) {

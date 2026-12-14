@@ -1,6 +1,7 @@
 /**
  * Turn-based VAPT Battle Engine & GBA sprite renderer for VulnQuest.
- * Renders transparent 64x64 / 32x32 PNG sprites with imageSmoothingEnabled = false.
+ * Supports single-stage endpoint encounters and 3-stage Gym Leader boss fights
+ * with artifact unlocks and per-Gym wafRule mechanics.
  */
 
 export const BATTLE_MOVES = Object.freeze([
@@ -13,6 +14,7 @@ export const BATTLE_MOVES = Object.freeze([
 const TRANSITION_MS = 720;
 const ATTACK_ANIM_MS = 480;
 const BALL_THROW_MS = 1050;
+const STAGE_CLEAR_MS = 1400;
 
 const PLAYER_SPRITE_SRC = './assets/sprites/player_pentester.png';
 
@@ -70,16 +72,28 @@ export class BattleManager {
     this.onExit = onExit;
 
     this.active = false;
-    this.phase = 'idle'; // 'transition' | 'playerTurn' | 'attackAnim' | 'ballAnim' | 'captured' | 'blocked'
+    // 'transition' | 'playerTurn' | 'attackAnim' | 'ballAnim' | 'stageClear' | 'captured' | 'blocked'
+    this.phase = 'idle';
     this.phaseElapsed = 0;
 
+    this.boss = null;
+    this.stageIndex = 0;
     this.vuln = null;
     this.endpoint = null;
-    this.leader = null;
+
     this.verification = 100;
     this.wafAlert = 0;
     this.logMessage = '';
     this.selectedMoveIndex = 0;
+
+    this.unlockedArtifacts = [];
+    this.activeArtifactMove = null; // { name, role }
+
+    // Per-Gym wafRule runtime state
+    this.lastOffensiveMove = null;
+    this.flaggedMove = null;
+    this.telemetryMarked = false;
+    this.ruleStatus = 'NOMINAL';
 
     this.lastMoveEffect = 'neutral';
     this.ballResult = { success: false, shakes: 2 };
@@ -99,7 +113,7 @@ export class BattleManager {
     return img.complete && img.naturalWidth > 0 ? img : null;
   }
 
-  preloadAssets(vulnerabilities = [], gymLeaders = []) {
+  preloadAssets(vulnerabilities = [], bosses = []) {
     if (!this.ballSprite) {
       this.ballSprite = buildBallSprite();
     }
@@ -107,52 +121,110 @@ export class BattleManager {
     for (const v of vulnerabilities) {
       if (v.monsterSprite) this.getSprite(v.monsterSprite);
     }
-    for (const leader of gymLeaders) {
-      this.getSprite(leader.sprite);
-      this.getSprite(leader.badgeSprite);
-      if (leader.ace?.monsterSprite) this.getSprite(leader.ace.monsterSprite);
+    for (const boss of bosses) {
+      this.getSprite(boss.leaderSprite);
+      this.getSprite(boss.badgeSprite);
+      for (const stage of boss.stages || []) {
+        if (stage.monsterSprite) this.getSprite(stage.monsterSprite);
+      }
     }
   }
 
-  startEncounter(vuln, endpoint, leader = null) {
+  resetWafRuleCounters() {
+    this.lastOffensiveMove = null;
+    this.flaggedMove = null;
+    this.telemetryMarked = false;
+    if (!this.boss) {
+      this.ruleStatus = '';
+    } else if (this.boss.wafRule === 'rate_limit') {
+      this.ruleStatus = 'SHIELD READY';
+    } else if (this.boss.wafRule === 'signature_guard') {
+      this.ruleStatus = 'WATCHING';
+    } else if (this.boss.wafRule === 'telemetry_mark') {
+      this.ruleStatus = 'STEALTH';
+    } else {
+      this.ruleStatus = 'LOGGING';
+    }
+  }
+
+  startEncounter(vuln, endpoint) {
     if (!this.ballSprite) {
       this.ballSprite = buildBallSprite();
     }
     this.getSprite(PLAYER_SPRITE_SRC);
     if (vuln.monsterSprite) this.getSprite(vuln.monsterSprite);
-    if (leader) {
-      this.getSprite(leader.sprite);
-      this.getSprite(leader.badgeSprite);
+
+    this.active = true;
+    this.phase = 'transition';
+    this.phaseElapsed = 0;
+    this.boss = null;
+    this.stageIndex = 0;
+    this.vuln = vuln;
+    this.endpoint = endpoint;
+    this.verification = 100;
+    this.wafAlert = 0;
+    this.selectedMoveIndex = 0;
+    this.unlockedArtifacts = [];
+    this.activeArtifactMove = null;
+    this.lastMoveEffect = 'neutral';
+    this.resetWafRuleCounters();
+    this.logMessage = `A wild ${vuln.name} appeared at ${endpoint.name}!`;
+    this.notify();
+  }
+
+  startBossBattle(boss) {
+    if (!this.ballSprite) {
+      this.ballSprite = buildBallSprite();
+    }
+    this.getSprite(PLAYER_SPRITE_SRC);
+    this.getSprite(boss.leaderSprite);
+    this.getSprite(boss.badgeSprite);
+    for (const stage of boss.stages) {
+      if (stage.monsterSprite) this.getSprite(stage.monsterSprite);
     }
 
     this.active = true;
     this.phase = 'transition';
     this.phaseElapsed = 0;
-    this.vuln = vuln;
-    this.endpoint = endpoint;
-    this.leader = leader;
+    this.boss = boss;
+    this.stageIndex = 0;
+    this.vuln = boss.stages[0];
+    this.endpoint = { name: boss.portalName, route: `GYM ${boss.gymNumber}` };
     this.verification = 100;
     this.wafAlert = 0;
     this.selectedMoveIndex = 0;
+    this.unlockedArtifacts = [];
+    this.activeArtifactMove = null;
     this.lastMoveEffect = 'neutral';
-    this.logMessage = leader
-      ? `Gym Leader ${leader.name} sent out ${vuln.name}!`
-      : `A wild ${vuln.name} appeared at ${endpoint.name}!`;
+    this.resetWafRuleCounters();
+    this.logMessage = `Leader ${boss.leaderName} challenges you in ${boss.portalName}! Stage 1/${boss.stages.length}: ${this.vuln.name}!`;
     this.notify();
+  }
+
+  getAvailableMoves() {
+    if (this.activeArtifactMove) {
+      return [...BATTLE_MOVES, this.activeArtifactMove];
+    }
+    return [...BATTLE_MOVES];
   }
 
   notify() {
     this.onStateChange({
       active: this.active,
       phase: this.phase,
+      boss: this.boss,
+      stageIndex: this.stageIndex,
+      totalStages: this.boss ? this.boss.stages.length : 1,
       vuln: this.vuln,
       endpoint: this.endpoint,
-      leader: this.leader,
       verification: this.verification,
       wafAlert: this.wafAlert,
       logMessage: this.logMessage,
       selectedMoveIndex: this.selectedMoveIndex,
       captureOdds: this.getCaptureChance(),
+      unlockedArtifacts: [...this.unlockedArtifacts],
+      activeArtifactMove: this.activeArtifactMove,
+      ruleStatus: this.ruleStatus,
     });
   }
 
@@ -163,14 +235,102 @@ export class BattleManager {
 
   setSelection(index) {
     if (this.phase !== 'playerTurn') return;
-    if (index >= 0 && index < BATTLE_MOVES.length) {
+    const moves = this.getAvailableMoves();
+    if (index >= 0 && index < moves.length) {
       this.selectedMoveIndex = index;
       this.notify();
     }
   }
 
+  applyOffensiveMove(move, isArtifactMove) {
+    const moveName = move.name;
+    const isWeak = this.vuln.weakMoves.includes(moveName);
+    const isNoisy = this.vuln.noisyMoves.includes(moveName);
+
+    let damage = 22;
+    let wafDelta = 15;
+    let effectType = 'neutral';
+    let message = `Used ${moveName}! Probed target surface. Verification -22% (+15% WAF).`;
+
+    if (isArtifactMove && isWeak) {
+      damage = 50;
+      wafDelta = 5;
+      effectType = 'weak';
+      message = `Used ${moveName} [Artifact]! Super Effective! Verification -50% (+5% WAF).`;
+    } else if (isWeak) {
+      damage = 40;
+      wafDelta = 10;
+      effectType = 'weak';
+      message = `Used ${moveName}! Super Effective! Verification -40% (+10% WAF).`;
+    } else if (isNoisy) {
+      damage = 10;
+      wafDelta = 35;
+      effectType = 'noisy';
+      message = `Used ${moveName}! WAF detected anomalous traffic! (+35% WAF Alert, -10% Verif.)`;
+    }
+
+    // Apply per-Gym wafRule mechanics
+    if (this.boss) {
+      const rule = this.boss.wafRule;
+
+      if (rule === 'rate_limit') {
+        if (this.lastOffensiveMove === moveName) {
+          damage = Math.max(5, Math.round(damage * 0.5));
+          wafDelta += 18;
+          effectType = 'noisy';
+          this.ruleStatus = 'THROTTLED!';
+          message = `Rate-Limit Shield triggered! Repeated ${moveName} halved (-${damage}% Verif., +${wafDelta}% WAF)!`;
+        } else {
+          this.lastOffensiveMove = moveName;
+          this.ruleStatus = `CHAIN: ${moveName.toUpperCase()}`;
+        }
+      } else if (rule === 'signature_guard') {
+        if (this.flaggedMove === moveName) {
+          damage = 0;
+          wafDelta += 25;
+          effectType = 'noisy';
+          this.ruleStatus = `BLOCKED: ${moveName.toUpperCase()}`;
+          message = `Signature Guard blocked flagged ${moveName}! (0% Verif., +${wafDelta}% WAF). Switch tactics!`;
+        } else if (moveName === 'Burp Intercept' || isArtifactMove) {
+          this.flaggedMove = null;
+          this.ruleStatus = 'BYPASSED';
+        } else if (isNoisy || moveName === 'Fuzz Payload') {
+          this.flaggedMove = moveName;
+          this.ruleStatus = `FLAGGED: ${moveName.toUpperCase()}`;
+        }
+      } else if (rule === 'telemetry_mark') {
+        if (moveName === 'Burp Intercept' || isArtifactMove) {
+          this.telemetryMarked = false;
+          this.ruleStatus = 'STEALTH';
+        } else if (isNoisy) {
+          this.telemetryMarked = true;
+          this.ruleStatus = 'MARKED!';
+        }
+        if (this.telemetryMarked) {
+          wafDelta += 8;
+          message = `${message} GuardDuty Watchtower leaked +8% telemetry!`;
+        }
+      } else if (rule === 'persistent_siem') {
+        this.ruleStatus = `SIEM ${Math.min(100, this.wafAlert + wafDelta)}%`;
+      }
+    }
+
+    this.verification = Math.max(0, this.verification - damage);
+    this.wafAlert = Math.min(100, this.wafAlert + wafDelta);
+    this.lastMoveEffect = effectType;
+    this.logMessage = message;
+    this.phase = 'attackAnim';
+    this.phaseElapsed = 0;
+    this.notify();
+  }
+
   executeMove(index = this.selectedMoveIndex) {
     if (!this.active) return;
+
+    if (this.phase === 'stageClear') {
+      this.advanceToNextStage();
+      return;
+    }
 
     if (this.phase === 'captured' || this.phase === 'blocked') {
       this.finishBattle();
@@ -179,11 +339,18 @@ export class BattleManager {
 
     if (this.phase !== 'playerTurn') return;
 
-    const move = BATTLE_MOVES[index];
+    const moves = this.getAvailableMoves();
+    const move = moves[index];
     if (!move) return;
     this.selectedMoveIndex = index;
 
     if (move.name === 'Throw PoC Ball') {
+      // Throwing PoC Ball breaks consecutive Rate-Limit attack streak
+      if (this.boss?.wafRule === 'rate_limit') {
+        this.lastOffensiveMove = null;
+        this.ruleStatus = 'SHIELD READY';
+      }
+
       const chance = this.getCaptureChance();
       const caught = Math.random() <= chance;
       this.ballResult = {
@@ -197,43 +364,49 @@ export class BattleManager {
       return;
     }
 
-    const isWeak = this.vuln.weakMoves.includes(move.name);
-    const isNoisy = this.vuln.noisyMoves.includes(move.name);
+    this.applyOffensiveMove(move, index === 4);
+  }
 
-    let damage = 22;
-    let wafDelta = 15;
-    let effectType = 'neutral';
-    let message = `Used ${move.name}! Probed target surface. Verification -22% (+15% WAF).`;
+  advanceToNextStage() {
+    if (!this.boss || this.stageIndex >= this.boss.stages.length - 1) return;
 
-    if (isWeak) {
-      damage = 40;
-      wafDelta = 10;
-      effectType = 'weak';
-      message = `Used ${move.name}! Super Effective! Verification -40% (+10% WAF).`;
-    } else if (isNoisy) {
-      damage = 10;
-      wafDelta = 35;
-      effectType = 'noisy';
-      message = `Used ${move.name}! WAF detected anomalous traffic! (+35% WAF Alert, -10% Verif.)`;
+    this.stageIndex += 1;
+    this.vuln = this.boss.stages[this.stageIndex];
+    this.verification = 100;
+    this.selectedMoveIndex = this.activeArtifactMove ? 4 : 0;
+
+    if (this.boss.wafRule === 'persistent_siem') {
+      this.wafAlert = Math.min(95, this.wafAlert + 5);
+      this.ruleStatus = 'CORRELATED (+5%)';
+    } else {
+      this.wafAlert = Math.max(0, this.wafAlert - 20);
+      this.resetWafRuleCounters();
     }
 
-    this.verification = Math.max(0, this.verification - damage);
-    this.wafAlert = Math.min(100, this.wafAlert + wafDelta);
-    this.lastMoveEffect = effectType;
-    this.logMessage = message;
-    this.phase = 'attackAnim';
+    if (this.wafAlert >= 100) {
+      this.phase = 'blocked';
+      this.phaseElapsed = 0;
+      this.logMessage = 'Persistent SIEM tripped 100% WAF on escalation! IP blocked!';
+      this.notify();
+      return;
+    }
+
+    this.phase = 'playerTurn';
     this.phaseElapsed = 0;
+    this.logMessage = `Stage ${this.stageIndex + 1}/${this.boss.stages.length}: ${this.vuln.name} deployed!${
+      this.activeArtifactMove ? ` Use [${this.activeArtifactMove.name}]!` : ''
+    }`;
     this.notify();
   }
 
   finishBattle() {
     const outcome = this.phase;
     const vuln = this.vuln;
-    const leader = this.leader;
+    const boss = this.boss;
     this.active = false;
     this.phase = 'idle';
     this.notify();
-    this.onExit(outcome, vuln, leader);
+    this.onExit(outcome, vuln, boss);
   }
 
   update(dt) {
@@ -267,15 +440,41 @@ export class BattleManager {
 
     if (this.phase === 'ballAnim' && this.phaseElapsed >= BALL_THROW_MS) {
       if (this.ballResult.success) {
-        this.phase = 'captured';
-        this.phaseElapsed = 0;
-        this.logMessage = this.leader
-          ? `Gotcha! Captured ${this.vuln.name} & earned the ${this.leader.badgeName}!`
-          : `Gotcha! ${this.vuln.name} was captured and added to VulnDex!`;
-        this.onCapture(this.vuln, this.leader);
-        this.notify();
+        const hasMoreStages = this.boss && this.stageIndex < this.boss.stages.length - 1;
+        this.onCapture(this.vuln, this.boss, !hasMoreStages);
+
+        if (hasMoreStages) {
+          const dropped = this.vuln.dropsArtifact;
+          const unlocked = this.vuln.unlocksMove;
+          if (dropped) {
+            this.unlockedArtifacts.push(dropped);
+          }
+          if (unlocked) {
+            this.activeArtifactMove = {
+              name: unlocked,
+              role: this.vuln.unlocksMoveDesc || 'ARTIFACT EXPLOIT',
+            };
+          }
+
+          const nextStage = this.boss.stages[this.stageIndex + 1];
+          this.phase = 'stageClear';
+          this.phaseElapsed = 0;
+          this.logMessage = `Captured ${this.vuln.name}! Unlocked [${dropped}] -> [${unlocked}] for ${nextStage.name}!`;
+          this.notify();
+        } else {
+          this.phase = 'captured';
+          this.phaseElapsed = 0;
+          this.logMessage = this.boss
+            ? `Gotcha! Captured ${this.vuln.name} & defeated Leader ${this.boss.leaderName} for the ${this.boss.badgeName}!`
+            : `Gotcha! ${this.vuln.name} was captured and added to VulnDex!`;
+          this.notify();
+        }
       } else {
-        this.wafAlert = Math.min(100, this.wafAlert + 20);
+        let escapePenalty = 20;
+        if (this.boss?.wafRule === 'telemetry_mark' && this.telemetryMarked) {
+          escapePenalty += 8;
+        }
+        this.wafAlert = Math.min(100, this.wafAlert + escapePenalty);
         if (this.wafAlert >= 100) {
           this.phase = 'blocked';
           this.phaseElapsed = 0;
@@ -284,10 +483,15 @@ export class BattleManager {
         } else {
           this.phase = 'playerTurn';
           this.phaseElapsed = 0;
-          this.logMessage = `Oh no! ${this.vuln.name} evaded the PoC Ball! (+20% WAF Alert)`;
+          this.logMessage = `Oh no! ${this.vuln.name} evaded the PoC Ball! (+${escapePenalty}% WAF Alert)`;
           this.notify();
         }
       }
+      return;
+    }
+
+    if (this.phase === 'stageClear' && this.phaseElapsed >= STAGE_CLEAR_MS) {
+      this.advanceToNextStage();
     }
   }
 
@@ -324,7 +528,6 @@ export class BattleManager {
   renderBattleArena(ctx, time) {
     ctx.imageSmoothingEnabled = false;
 
-    // Cyber-arena sky bands
     ctx.fillStyle = '#11192b';
     ctx.fillRect(0, 0, 640, 110);
     ctx.fillStyle = '#17233b';
@@ -340,43 +543,44 @@ export class BattleManager {
       ctx.fillRect(0, y, 640, 2);
     }
 
-    // Arena floor
     ctx.fillStyle = '#24314a';
     ctx.fillRect(0, 264, 640, 216);
     ctx.fillStyle = '#334669';
     ctx.fillRect(0, 264, 640, 4);
 
-    // Enemy platform ellipse (top-right)
-    const enemyPlatX = this.leader ? 426 : 472;
+    // Enemy platform
+    const enemyPlatX = this.boss ? 420 : 472;
     const enemyPlatY = 196;
+    const accent = this.boss ? this.boss.accentColor : (this.vuln?.accentColor || '#38e8ff');
+
     ctx.fillStyle = '#0d1320';
     ctx.fillRect(enemyPlatX - 80, enemyPlatY - 12, 160, 28);
     ctx.fillStyle = '#2d3f60';
     ctx.fillRect(enemyPlatX - 76, enemyPlatY - 10, 152, 22);
-    ctx.fillStyle = this.vuln ? this.vuln.accentColor : '#38e8ff';
+    ctx.fillStyle = accent;
     ctx.fillRect(enemyPlatX - 72, enemyPlatY + 10, 144, 3);
 
-    // Optional Gym Leader platform beside enemy monster
-    if (this.leader) {
+    // Gym Leader standing beside their stage monster
+    if (this.boss) {
       const leaderX = 556;
       const leaderY = 178;
       ctx.fillStyle = '#0d1320';
       ctx.fillRect(leaderX - 50, leaderY - 8, 100, 20);
       ctx.fillStyle = '#263450';
       ctx.fillRect(leaderX - 46, leaderY - 6, 92, 16);
-      ctx.fillStyle = this.leader.accentColor;
+      ctx.fillStyle = this.boss.accentColor;
       ctx.fillRect(leaderX - 44, leaderY + 8, 88, 2);
 
-      const leaderImg = this.getSprite(this.leader.sprite);
+      const leaderImg = this.getSprite(this.boss.leaderSprite);
       if (leaderImg) {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(leaderImg, leaderX - 48, leaderY - 94, 96, 96);
       }
     }
 
-    // Player platform ellipse (bottom-left)
+    // Player platform
     const playerPlatX = 148;
-    const playerPlatY = 308;
+    const playerPlatY = 304;
     ctx.fillStyle = '#0d1320';
     ctx.fillRect(playerPlatX - 80, playerPlatY - 10, 160, 28);
     ctx.fillStyle = '#2c3d5e';
@@ -384,7 +588,6 @@ export class BattleManager {
     ctx.fillStyle = '#38f297';
     ctx.fillRect(playerPlatX - 72, playerPlatY + 12, 144, 3);
 
-    // Player pentester 64x64 PNG scaled 2x -> 128x128 cleanly
     let playerOffsetX = 0;
     if (this.phase === 'attackAnim' && this.phaseElapsed < 160) {
       playerOffsetX = Math.round(Math.sin((this.phaseElapsed / 160) * Math.PI) * 16);
@@ -395,7 +598,6 @@ export class BattleManager {
       ctx.drawImage(playerImg, playerPlatX - 64 + playerOffsetX, playerPlatY - 118, 128, 128);
     }
 
-    // Enemy vulnerability 64x64 PNG scaled 2x -> 128x128 cleanly
     const enemyImg = this.getSprite(this.vuln?.monsterSprite);
     let hideEnemy = false;
     let enemyShakeX = 0;
@@ -411,7 +613,7 @@ export class BattleManager {
       if (this.phaseElapsed > 360) {
         hideEnemy = true;
       }
-    } else if (this.phase === 'captured') {
+    } else if (this.phase === 'stageClear' || this.phase === 'captured') {
       hideEnemy = true;
     }
 
@@ -420,7 +622,6 @@ export class BattleManager {
       ctx.drawImage(enemyImg, enemyPlatX - 64 + enemyShakeX, enemyPlatY - 120 + hoverY, 128, 128);
     }
 
-    // Attack impact spark pixels
     if (this.phase === 'attackAnim' && this.phaseElapsed >= 110 && this.phaseElapsed <= 340) {
       const sparkColor =
         this.lastMoveEffect === 'weak'
@@ -435,8 +636,7 @@ export class BattleManager {
       ctx.fillRect(enemyPlatX - 4, enemyPlatY - 82 - spread, 8, 8);
     }
 
-    // PoC Ball throw, shake, and captured Gym Badge showcase
-    if (this.phase === 'ballAnim' || this.phase === 'captured') {
+    if (this.phase === 'ballAnim' || this.phase === 'stageClear' || this.phase === 'captured') {
       let bx = enemyPlatX - 16;
       let by = enemyPlatY - 24;
 
@@ -457,15 +657,15 @@ export class BattleManager {
         ctx.drawImage(this.ballSprite, bx, by);
       }
 
-      if (this.phase === 'captured') {
+      if (this.phase === 'stageClear' || this.phase === 'captured') {
         ctx.fillStyle = '#38f297';
         ctx.fillRect(bx - 12, by - 10, 6, 6);
         ctx.fillRect(bx + 36, by - 12, 6, 6);
         ctx.fillStyle = '#fde047';
         ctx.fillRect(bx + 12, by - 20, 6, 6);
 
-        if (this.leader) {
-          const badgeImg = this.getSprite(this.leader.badgeSprite);
+        if (this.phase === 'captured' && this.boss) {
+          const badgeImg = this.getSprite(this.boss.badgeSprite);
           if (badgeImg) {
             ctx.imageSmoothingEnabled = false;
             const badgeBob = Math.round(Math.sin(time * 0.006) * 3);

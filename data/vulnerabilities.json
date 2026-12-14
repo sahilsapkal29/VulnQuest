@@ -1,0 +1,67 @@
+[
+  {
+    "id": "reflected-xss",
+    "name": "Reflected XSS",
+    "owaspCategory": "A03:2021 - Injection",
+    "severity": "High",
+    "weakMoves": ["Fuzz Payload"],
+    "noisyMoves": ["Recon Scan"],
+    "pocSummary": "Injected <script>alert(1)</script> into the ?next= query parameter; payload echoed unescaped in the HTML response.",
+    "remediation": "Encode output contextually (HTML entity encoding), validate redirect targets against an allowlist, and enforce a strict Content-Security-Policy (CSP).",
+    "endpoints": ["login-terminal", "api-server"],
+    "accentColor": "#38e8ff",
+    "spriteType": "xss"
+  },
+  {
+    "id": "sql-injection",
+    "name": "SQL Injection",
+    "owaspCategory": "A03:2021 - Injection",
+    "severity": "Critical",
+    "weakMoves": ["Fuzz Payload"],
+    "noisyMoves": ["Recon Scan"],
+    "pocSummary": "Submitted ' OR 1=1-- in the login username field, triggering a PostgreSQL syntax leak and bypassing password verification.",
+    "remediation": "Use parameterized queries (prepared statements) for all database calls, apply least-privilege DB roles, and suppress verbose SQL error output.",
+    "endpoints": ["login-terminal", "database-rack"],
+    "accentColor": "#ff5e7e",
+    "spriteType": "sqli"
+  },
+  {
+    "id": "idor",
+    "name": "IDOR",
+    "owaspCategory": "A01:2021 - Broken Access Control",
+    "severity": "High",
+    "weakMoves": ["Burp Intercept"],
+    "noisyMoves": ["Fuzz Payload"],
+    "pocSummary": "Modified user_id=1042 to user_id=1001 in GET /api/v1/users/1001 via proxy intercept and accessed another employee's PII.",
+    "remediation": "Enforce server-side object-level authorization checks on every request and replace predictable sequential IDs with opaque UUIDs.",
+    "endpoints": ["api-server"],
+    "accentColor": "#38f297",
+    "spriteType": "idor"
+  },
+  {
+    "id": "broken-auth",
+    "name": "Broken Auth",
+    "owaspCategory": "A07:2021 - Identification and Authentication Failures",
+    "severity": "Critical",
+    "weakMoves": ["Burp Intercept"],
+    "noisyMoves": ["Fuzz Payload"],
+    "pocSummary": "Intercepted JWT session token signed with alg:none and missing HttpOnly/Secure flags, allowing trivial account impersonation.",
+    "remediation": "Reject unsigned tokens, enforce strong HS256/RS256 key verification, rotate session IDs on login, and set HttpOnly, Secure, SameSite=Strict cookies.",
+    "endpoints": ["login-terminal", "database-rack"],
+    "accentColor": "#ff9f43",
+    "spriteType": "auth"
+  },
+  {
+    "id": "misconfigured-cors",
+    "name": "Misconfigured CORS",
+    "owaspCategory": "A05:2021 - Security Misconfiguration",
+    "severity": "Medium",
+    "weakMoves": ["Recon Scan"],
+    "noisyMoves": ["Fuzz Payload"],
+    "pocSummary": "Sent Origin: https://evil.attacker.test and observed Access-Control-Allow-Origin reflected with Access-Control-Allow-Credentials: true.",
+    "remediation": "Replace dynamic Origin reflection with an explicit allowlist of trusted origins and never combine wildcard origins with credentials.",
+    "endpoints": ["api-server", "database-rack"],
+    "accentColor": "#c084fc",
+    "spriteType": "cors"
+  }
+]

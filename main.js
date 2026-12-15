@@ -378,9 +378,9 @@ async function initGame() {
     targetX: PLAYER_SPAWN.col * TILE_SIZE,
     targetY: PLAYER_SPAWN.row * TILE_SIZE,
     dir: PLAYER_SPAWN.dir,
-    moving: false,
+    isMoving: false,
     moveElapsed: 0,
-    stepToggle: false,
+    animTimer: 0,
     bumpTimer: 0,
     bumpDir: PLAYER_SPAWN.dir,
   };
@@ -531,7 +531,8 @@ async function initGame() {
     updateBadgeCase();
     updateScanCounter();
 
-    player.moving = false;
+    player.isMoving = false;
+    player.animTimer = 0;
     player.bumpTimer = 0;
     player.tileX = PLAYER_SPAWN.col;
     player.tileY = PLAYER_SPAWN.row;
@@ -809,14 +810,13 @@ async function initGame() {
     player.startY = player.pixelY;
     player.targetX = nextCol * TILE_SIZE;
     player.targetY = nextRow * TILE_SIZE;
-    player.moving = true;
+    player.isMoving = true;
     player.moveElapsed = 0;
-    player.stepToggle = !player.stepToggle;
     sound.playFootstep();
   }
 
   function onStepFinished() {
-    player.moving = false;
+    player.isMoving = false;
     player.pixelX = player.targetX;
     player.pixelY = player.targetY;
     persistProgress();
@@ -1059,8 +1059,9 @@ async function initGame() {
       player.bumpTimer = Math.max(0, player.bumpTimer - dt);
     }
 
-    if (player.moving) {
+    if (player.isMoving) {
       player.moveElapsed += dt;
+      player.animTimer += dt;
       const t = Math.min(1, player.moveElapsed / MOVE_DURATION_MS);
       player.pixelX = player.startX + (player.targetX - player.startX) * t;
       player.pixelY = player.startY + (player.targetY - player.startY) * t;
@@ -1070,7 +1071,7 @@ async function initGame() {
       }
     }
 
-    if (!player.moving && !battle.active) {
+    if (!player.isMoving && !battle.active) {
       const hasQueued = queuedDirs.length > 0;
       const nextDir = hasQueued
         ? queuedDirs[0]
@@ -1081,6 +1082,8 @@ async function initGame() {
       if (nextDir && (player.bumpTimer === 0 || nextDir !== player.bumpDir)) {
         if (hasQueued) queuedDirs.shift();
         attemptStep(nextDir);
+      } else if (!player.isMoving) {
+        player.animTimer = 0;
       }
     }
   }
@@ -1089,7 +1092,7 @@ async function initGame() {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, MAP_COLS * TILE_SIZE, MAP_ROWS * TILE_SIZE);
     renderMap(ctx, time, scannedIds, earnedBadges);
-    renderPlayerSprite(ctx, player, DIR_DELTAS, MOVE_DURATION_MS, BUMP_DURATION_MS);
+    renderPlayerSprite(ctx, player, DIR_DELTAS, BUMP_DURATION_MS);
   }
 
   function render(time) {

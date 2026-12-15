@@ -234,6 +234,7 @@ export function getSpriteImage(src) {
 }
 
 export function preloadOverworldSprites() {
+  getSpriteImage('./assets/sprites/player_sheet.png');
   getSpriteImage('./assets/sprites/player_pentester.png');
   for (const leader of GYM_LEADERS) {
     getSpriteImage(leader.sprite);
@@ -679,20 +680,23 @@ function renderGymLeader(ctx, leader, time, isDefeated) {
   }
 }
 
-export function renderPlayerSprite(ctx, player, dirDeltas, moveDurationMs, bumpDurationMs) {
+const PLAYER_SHEET_SRC = './assets/sprites/player_sheet.png';
+const PLAYER_CELL_SIZE = 32;
+const PLAYER_DIR_ROWS = Object.freeze({
+  down: 0,
+  up: 1,
+  right: 2,
+  left: 3,
+});
+const PLAYER_WALK_CYCLE = [0, 1, 0, 2];
+const PLAYER_FRAME_MS = 75;
+
+export function renderPlayerSprite(ctx, player, dirDeltas, bumpDurationMs) {
   ctx.imageSmoothingEnabled = false;
 
-  let bobY = 0;
-  let tilt = 0;
   let bumpOffsetX = 0;
   let bumpOffsetY = 0;
-
-  if (player.moving) {
-    const progress = player.moveElapsed / moveDurationMs;
-    const stride = progress < 0.6;
-    bobY = stride ? -3 : 0;
-    tilt = stride ? (player.stepToggle ? -1 : 1) : 0;
-  } else if (player.bumpTimer > 0) {
+  if (!player.isMoving && player.bumpTimer > 0) {
     const bumpPhase = Math.sin((player.bumpTimer / bumpDurationMs) * Math.PI);
     const { dx, dy } = dirDeltas[player.bumpDir];
     bumpOffsetX = Math.round(dx * bumpPhase * 2);
@@ -703,24 +707,27 @@ export function renderPlayerSprite(ctx, player, dirDeltas, moveDurationMs, bumpD
   const baseY = Math.round(player.pixelY) + bumpOffsetY;
 
   ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
-  ctx.fillRect(Math.round(player.pixelX) + 6, Math.round(player.pixelY) + 26, 20, 5);
+  ctx.fillRect(Math.round(player.pixelX) + 7, Math.round(player.pixelY) + 26, 18, 5);
 
-  const img = getSpriteImage('./assets/sprites/player_pentester.png');
-  const drawSize = 44;
-  const drawX = baseX - 6 + tilt;
-  const drawY = baseY - 14 + bobY;
+  const row = PLAYER_DIR_ROWS[player.dir] ?? 0;
+  const col = player.isMoving
+    ? PLAYER_WALK_CYCLE[Math.floor(player.animTimer / PLAYER_FRAME_MS) % PLAYER_WALK_CYCLE.length]
+    : 0;
 
-  if (img) {
-    ctx.save();
+  const sheetImg = getSpriteImage(PLAYER_SHEET_SRC);
+  if (sheetImg) {
     ctx.imageSmoothingEnabled = false;
-    if (player.dir === 'left') {
-      ctx.translate(drawX + drawSize, drawY);
-      ctx.scale(-1, 1);
-      ctx.drawImage(img, 0, 0, drawSize, drawSize);
-    } else {
-      ctx.drawImage(img, drawX, drawY, drawSize, drawSize);
-    }
-    ctx.restore();
+    ctx.drawImage(
+      sheetImg,
+      col * PLAYER_CELL_SIZE,
+      row * PLAYER_CELL_SIZE,
+      PLAYER_CELL_SIZE,
+      PLAYER_CELL_SIZE,
+      baseX,
+      baseY - 2,
+      TILE_SIZE,
+      TILE_SIZE
+    );
   } else {
     ctx.fillStyle = '#38e8ff';
     ctx.fillRect(baseX + 8, baseY + 6, 16, 22);

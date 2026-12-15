@@ -5,7 +5,7 @@ Produces crisp nearest-neighbor transparent PNGs in assets/sprites/:
 - clara_battle_command.png (96x96)  Bottom-right pointing/commanding pose
 - clara_portrait.png       (48x48)  Top-middle neutral face portrait
 - clara_portrait_alert.png (48x48)  Top-middle "!" shocked face portrait
-- clara_overworld.png      (64x32)  2-frame front-facing chibi idle strip (two 32x32 cells)
+- clara_overworld.png      (64x128) 4-direction x 2-frame chibi idle sheet (down, up, right, left; 32x32 cells)
 """
 
 from __future__ import annotations
@@ -142,9 +142,25 @@ def main() -> int:
         portrait_neutral = extract_region(raw, (317, 47, 452, 167))
         portrait_alert = extract_region(raw, (735, 47, 869, 167))
 
-        # First two front-facing frames of the center 4x5 chibi grid (Row 0)
-        chibi_frame_0 = extract_region(raw, (575, 209, 640, 306))
-        chibi_frame_1 = extract_region(raw, (665, 209, 727, 305))
+        # 4-direction (down, up, right, left) x 2-frame chibi grid cells
+        overworld_rows = [
+            (
+                extract_region(raw, (574, 209, 640, 305)),
+                extract_region(raw, (663, 209, 729, 305)),
+            ),
+            (
+                extract_region(raw, (574, 309, 640, 402)),
+                extract_region(raw, (663, 309, 729, 402)),
+            ),
+            (
+                extract_region(raw, (742, 409, 812, 501)),
+                extract_region(raw, (663, 409, 729, 501)),
+            ),
+            (
+                extract_region(raw, (574, 504, 640, 590)),
+                extract_region(raw, (742, 504, 812, 590)),
+            ),
+        ]
 
     # Normalize both battle sprites with shared proportional scale into 96x96
     b0_box = battle_standing.getbbox()
@@ -168,19 +184,22 @@ def main() -> int:
         OUT_DIR / "clara_portrait_alert.png", format="PNG"
     )
 
-    # 2-frame front-facing idle strip normalized into two 32x32 cells (64x32 total)
-    c0_box = chibi_frame_0.getbbox()
-    c1_box = chibi_frame_1.getbbox()
-    c0_max = max(c0_box[2] - c0_box[0], c0_box[3] - c0_box[1]) if c0_box else 1
-    c1_max = max(c1_box[2] - c1_box[0], c1_box[3] - c1_box[1]) if c1_box else 1
-    chibi_scale = 30 / max(c0_max, c1_max)
+    # 4-direction x 2-frame sheet normalized into 32x32 cells (64x128 total)
+    max_dims = []
+    for f0, f1 in overworld_rows:
+        for frame in (f0, f1):
+            box = frame.getbbox()
+            if box:
+                max_dims.append(max(box[2] - box[0], box[3] - box[1]))
+    chibi_scale = 30 / max(max_dims or [1])
 
-    cell0 = fit_to_square(chibi_frame_0, 32, bottom_align=True, padding=1, scale_override=chibi_scale)
-    cell1 = fit_to_square(chibi_frame_1, 32, bottom_align=True, padding=1, scale_override=chibi_scale)
-    strip = Image.new("RGBA", (64, 32), (0, 0, 0, 0))
-    strip.paste(cell0, (0, 0), cell0)
-    strip.paste(cell1, (32, 0), cell1)
-    strip.save(OUT_DIR / "clara_overworld.png", format="PNG")
+    sheet = Image.new("RGBA", (64, 128), (0, 0, 0, 0))
+    for row_idx, (f0, f1) in enumerate(overworld_rows):
+        cell0 = fit_to_square(f0, 32, bottom_align=True, padding=1, scale_override=chibi_scale)
+        cell1 = fit_to_square(f1, 32, bottom_align=True, padding=1, scale_override=chibi_scale)
+        sheet.paste(cell0, (0, row_idx * 32), cell0)
+        sheet.paste(cell1, (32, row_idx * 32), cell1)
+    sheet.save(OUT_DIR / "clara_overworld.png", format="PNG")
 
     print("Extracted Clara sprites to", OUT_DIR)
     return 0

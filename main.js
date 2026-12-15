@@ -6,12 +6,12 @@ import {
   isSolid,
   getEndpointAt,
   getGymLeaderAt,
-  getGymPortalAt,
   isGymUnlocked,
+  resetGymLeaderDirections,
   preloadOverworldSprites,
   renderMap,
   renderPlayerSprite,
-} from './engine/map.js?v=2';
+} from './engine/map.js?v=3';
 import { BattleManager } from './engine/battle.js?v=2';
 import { SoundEngine } from './engine/audio.js?v=2';
 
@@ -26,6 +26,22 @@ const DIR_DELTAS = Object.freeze({
   left: { dx: -1, dy: 0 },
   right: { dx: 1, dy: 0 },
 });
+
+const OPPOSITE_DIR = Object.freeze({
+  up: 'down',
+  down: 'up',
+  left: 'right',
+  right: 'left',
+});
+
+function getDirectionBetween(fromCol, fromRow, toCol, toRow) {
+  const dc = toCol - fromCol;
+  const dr = toRow - fromRow;
+  if (Math.abs(dc) >= Math.abs(dr)) {
+    return dc >= 0 ? 'right' : 'left';
+  }
+  return dr >= 0 ? 'down' : 'up';
+}
 
 const KEY_TO_DIR = Object.freeze({
   ArrowUp: 'up',
@@ -441,7 +457,7 @@ async function initGame() {
       sx < MAP_COLS &&
       sy >= 0 &&
       sy < MAP_ROWS &&
-      !isSolid(sx, sy, earnedBadges);
+      !isSolid(sx, sy);
 
     if (validPos) {
       player.tileX = sx;
@@ -526,7 +542,7 @@ async function initGame() {
     } else {
       dialogue.show(
         'SYS // STARTUP HQ',
-        'Enter GYM 1 (Clara) or probe glowing endpoints! Earn badges sequentially to unlock Gyms 2-4.'
+        'Talk to GYM 1 Clara ([E]/[ENTER]/[SPACE]) or probe glowing endpoints! Earn badges sequentially to unlock Gyms 2-4.'
       );
     }
     canvas.focus({ preventScroll: true });
@@ -559,6 +575,7 @@ async function initGame() {
 
     earnedBadges.clear();
     scannedIds.clear();
+    resetGymLeaderDirections();
     updateBadgeCase();
     updateScanCounter();
 
@@ -734,7 +751,7 @@ async function initGame() {
       } else if (outcome === 'blocked') {
         dialogue.show(
           'WAF // IP BLOCKED',
-          'WAF hit 100% alert and dropped your session! IP rotated — step onto an endpoint or portal to retry.'
+          'WAF hit 100% alert and dropped your session! IP rotated — probe an endpoint or talk to a Gym Leader to retry.'
         );
       }
       persistProgress();
@@ -761,32 +778,80 @@ async function initGame() {
     }
   });
 
-  function showLockedMessage(gymLike) {
-    sound.playBump();
-    dialogue.show(
-      `LOCKED // GYM ${gymLike.gymNumber}`,
-      `GYM ${gymLike.gymNumber} (${gymLike.portalName}) is locked! Earn the ${gymLike.requiredBadgeName} from Leader ${gymLike.requiredLeaderName} first.`
-    );
-  }
-
-  function triggerGymPortal(gymId) {
+  function startGymBattle(gymId) {
     const boss = bossById.get(gymId);
-    if (!boss) return;
-    if (!isGymUnlocked(boss, earnedBadges)) {
-      const portal = getGymPortalAt(player.tileX, player.tileY);
-      const reqLeader = portal?.requiredLeaderName || 'previous Gym Leader';
-      const reqBadge = portal?.requiredBadgeName || 'previous badge';
-      sound.playBump();
-      dialogue.show(
-        `LOCKED // GYM ${boss.gymNumber}`,
-        `GYM ${boss.gymNumber} (${boss.portalName}) is locked! Earn the ${reqBadge} from Leader ${reqLeader} first.`
-      );
+    if (!boss || !isGymUnlocked(boss, earnedBadges)) {
       return;
     }
 
     clearInputs();
     dialogue.hide();
     battle.startBossBattle(boss);
+  }
+
+  function findAdjacentGymLeader(allowTurnToAdjacent = false) {
+    const { dx, dy } = DIR_DELTAS[player.dir];
+    const facingLeader = getGymLeaderAt(player.tileX + dx, player.tileY + dy);
+    if (facingLeader) {
+      return facingLeader;
+    }
+    if (!allowTurnToAdjacent) {
+      return null;
+    }
+    for (const dirKey of ['up', 'down', 'left', 'right']) {
+      const delta = DIR_DELTAS[dirKey];
+      const nearby = getGymLeaderAt(player.tileX + delta.dx, player.tileY + delta.dy);
+      if (nearby) {
+        return nearby;
+      }
+    }
+    return null;
+  }
+
+  function interactWithGymLeader(leader) {
+    if (!leader) return;
+    clearInputs();
+
+    // Face each other cleanly
+    const toLeaderDir = getDirectionBetween(player.tileX, player.tileY, leader.col, leader.row);
+    player.dir = toLeaderDir;
+    player.bumpDir = toLeaderDir;
+    leader.dir = OPPOSITE_DIR[toLeaderDir] || 'down';
+
+    sound.playUiBlip();
+
+    if (!isGymUnlocked(leader, earnedBadges)) {
+      dialogue.show(
+        `GYM ${leader.gymNumber} // ${leader.name.toUpperCase()}`,
+        `Hold on, challenger! You must earn the ${leader.requiredBadgeName} from Leader ${leader.requiredLeaderName} before challenging ${leader.title}.`,
+        {
+          portrait: leader.portrait || null,
+        }
+      );
+      return;
+    }
+
+    if (earnedBadges.has(leader.badgeId)) {
+      dialogue.show(
+        `GYM ${leader.gymNumber} // ${leader.name.toUpperCase()}`,
+        `Great pentest! You already hold the ${leader.badgeName}. Press [ENTER]/[SPACE] for a rematch, or [ESC] to step back.`,
+        {
+          portrait: leader.portrait || null,
+          onConfirm: () => startGymBattle(leader.id),
+        }
+      );
+      return;
+    }
+
+    const challengeQuote = leader.quote || `Leader ${leader.name} (${leader.title}) challenges you!`;
+    dialogue.show(
+      `GYM ${leader.gymNumber} // ${leader.name.toUpperCase()}`,
+      `${challengeQuote} Press [ENTER] or [SPACE] to battle!`,
+      {
+        portrait: leader.portrait || null,
+        onConfirm: () => startGymBattle(leader.id),
+      }
+    );
   }
 
   function triggerEndpointEncounter(endpoint) {
@@ -813,45 +878,7 @@ async function initGame() {
     const nextCol = player.tileX + dx;
     const nextRow = player.tileY + dy;
 
-    const lockedPortal = getGymPortalAt(nextCol, nextRow);
-    if (lockedPortal && !isGymUnlocked(lockedPortal, earnedBadges)) {
-      queuedDirs.length = 0;
-      player.bumpTimer = BUMP_DURATION_MS;
-      player.bumpDir = dir;
-      showLockedMessage(lockedPortal);
-      return;
-    }
-
-    const leader = getGymLeaderAt(nextCol, nextRow);
-    if (leader) {
-      queuedDirs.length = 0;
-      player.bumpTimer = BUMP_DURATION_MS;
-      player.bumpDir = dir;
-      if (!isGymUnlocked(leader, earnedBadges)) {
-        showLockedMessage({
-          gymNumber: leader.gymNumber,
-          portalName: leader.title,
-          requiredBadgeName: leader.requiredBadgeName,
-          requiredLeaderName: leader.requiredLeaderName,
-        });
-      } else {
-        sound.playUiBlip();
-        const line = leader.quote
-          ? `${leader.quote} Press [SPACE] to battle!`
-          : `Leader ${leader.name} (${leader.title}) awaits! Press [SPACE] or step on the GYM ${leader.gymNumber} portal.`;
-        dialogue.show(
-          `GYM ${leader.gymNumber} // ${leader.name.toUpperCase()}`,
-          line,
-          {
-            portrait: leader.portrait || null,
-            onConfirm: () => triggerGymPortal(leader.id),
-          }
-        );
-      }
-      return;
-    }
-
-    if (isSolid(nextCol, nextRow, earnedBadges)) {
+    if (isSolid(nextCol, nextRow)) {
       queuedDirs.length = 0;
       player.bumpTimer = BUMP_DURATION_MS;
       player.bumpDir = dir;
@@ -881,19 +908,13 @@ async function initGame() {
     player.pixelY = player.targetY;
     persistProgress();
 
-    const portal = getGymPortalAt(player.tileX, player.tileY);
-    if (portal) {
-      triggerGymPortal(portal.gymId);
-      return;
-    }
-
     const endpoint = getEndpointAt(player.tileX, player.tileY);
     if (endpoint) {
       triggerEndpointEncounter(endpoint);
     }
   }
 
-  function handleOverworldAction() {
+  function handleOverworldAction(allowTurnToAdjacent = false) {
     if (dialogue.visible) {
       if (dialogue.isTyping) {
         dialogue.finishTyping();
@@ -907,45 +928,13 @@ async function initGame() {
       return;
     }
 
-    const { dx, dy } = DIR_DELTAS[player.dir];
-    const facingLeader = getGymLeaderAt(player.tileX + dx, player.tileY + dy);
-    if (facingLeader) {
-      if (!isGymUnlocked(facingLeader, earnedBadges)) {
-        showLockedMessage({
-          gymNumber: facingLeader.gymNumber,
-          portalName: facingLeader.title,
-          requiredBadgeName: facingLeader.requiredBadgeName,
-          requiredLeaderName: facingLeader.requiredLeaderName,
-        });
-      } else if (facingLeader.quote) {
-        sound.playUiBlip();
-        dialogue.show(
-          `GYM ${facingLeader.gymNumber} // ${facingLeader.name.toUpperCase()}`,
-          `${facingLeader.quote} Press [SPACE] to battle!`,
-          {
-            portrait: facingLeader.portrait || null,
-            onConfirm: () => triggerGymPortal(facingLeader.id),
-          }
-        );
-      } else {
-        triggerGymPortal(facingLeader.id);
-      }
-      return;
-    }
-
-    const facingPortal = getGymPortalAt(player.tileX + dx, player.tileY + dy);
-    if (facingPortal && !isGymUnlocked(facingPortal, earnedBadges)) {
-      showLockedMessage(facingPortal);
-      return;
-    }
-
-    const standingPortal = getGymPortalAt(player.tileX, player.tileY);
-    if (standingPortal) {
-      triggerGymPortal(standingPortal.gymId);
-      return;
-    }
-
     const standingEndpoint = getEndpointAt(player.tileX, player.tileY);
+    const leader = findAdjacentGymLeader(allowTurnToAdjacent || !standingEndpoint);
+    if (leader) {
+      interactWithGymLeader(leader);
+      return;
+    }
+
     if (standingEndpoint) {
       triggerEndpointEncounter(standingEndpoint);
     }
@@ -1080,17 +1069,25 @@ async function initGame() {
       return;
     }
 
+    if (e.code === 'Escape' || key === 'escape') {
+      e.preventDefault();
+      if (!e.repeat && dialogue.visible) {
+        dialogue.hide();
+      }
+      return;
+    }
+
     if (
       e.code === 'Space' ||
       e.code === 'Enter' ||
-      e.code === 'Escape' ||
+      e.code === 'KeyE' ||
       key === ' ' ||
       key === 'enter' ||
-      key === 'escape'
+      key === 'e'
     ) {
       e.preventDefault();
       if (!e.repeat) {
-        handleOverworldAction();
+        handleOverworldAction(e.code === 'KeyE' || key === 'e');
       }
     }
   }
@@ -1115,7 +1112,7 @@ async function initGame() {
       canvas.focus({ preventScroll: true });
     }
   });
-  dialogue.boxEl.addEventListener('click', handleOverworldAction);
+  dialogue.boxEl.addEventListener('click', () => handleOverworldAction(false));
 
   function update(dt) {
     if (!gameStarted || resetConfirmOpen || vulndex.open) {
@@ -1165,7 +1162,7 @@ async function initGame() {
   function drawOverworld(time) {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, MAP_COLS * TILE_SIZE, MAP_ROWS * TILE_SIZE);
-    renderMap(ctx, time, scannedIds, earnedBadges);
+    renderMap(ctx, time, scannedIds, earnedBadges, player);
     renderPlayerSprite(ctx, player, DIR_DELTAS, BUMP_DURATION_MS);
   }
 

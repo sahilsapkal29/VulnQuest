@@ -11,9 +11,13 @@
     "wafRule": "rate_limit",
     "wafRuleName": "Rate-Limit Shield",
     "wafRuleDesc": "Repeating the same attack move consecutively triggers throttling (50% dmg & +18% WAF).",
-    "accentColor": "#38e8ff",
-    "leaderSprite": "./assets/sprites/leader_clara.png",
-    "badgeSprite": "./assets/sprites/badge_sanitizer.png",
+    "accentColor": "#c084fc",
+    "theme": "ecommerce",
+    "leaderSprite": "./assets/sprites/clara_battle.png?v=2",
+    "leaderCommandSprite": "./assets/sprites/clara_battle_command.png?v=2",
+    "portraitSprite": "./assets/sprites/clara_portrait.png?v=2",
+    "portraitAlertSprite": "./assets/sprites/clara_portrait_alert.png?v=2",
+    "badgeSprite": "./assets/sprites/badge_sanitizer.png?v=2",
     "stages": [
       {
         "id": "reflected-xss",

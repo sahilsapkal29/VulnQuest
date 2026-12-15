@@ -11,9 +11,9 @@ import {
   preloadOverworldSprites,
   renderMap,
   renderPlayerSprite,
-} from './engine/map.js';
-import { BattleManager } from './engine/battle.js';
-import { SoundEngine } from './engine/audio.js';
+} from './engine/map.js?v=2';
+import { BattleManager } from './engine/battle.js?v=2';
+import { SoundEngine } from './engine/audio.js?v=2';
 
 const SAVE_KEY = 'vulnquest_save_v1';
 const MOVE_DURATION_MS = 155;
@@ -87,6 +87,7 @@ class DialogueController {
   constructor() {
     this.boxEl = document.getElementById('dialogue-box');
     this.tagEl = document.getElementById('dialogue-tag');
+    this.portraitEl = document.getElementById('dialogue-portrait');
     this.textEl = document.getElementById('dialogue-text');
     this.cursorEl = document.getElementById('dialogue-cursor');
 
@@ -95,14 +96,41 @@ class DialogueController {
     this.charIndex = 0;
     this.elapsed = 0;
     this.isTyping = false;
+    this.onConfirm = null;
+
+    this.portraitEl.addEventListener('error', () => {
+      this.clearPortrait();
+    });
+    this.clearPortrait();
   }
 
-  show(tag, text) {
+  clearPortrait() {
+    this.portraitEl.style.display = 'none';
+    this.portraitEl.hidden = true;
+    this.portraitEl.removeAttribute('src');
+    this.portraitEl.alt = '';
+    this.portraitEl.classList.remove('visible');
+    this.portraitEl.setAttribute('aria-hidden', 'true');
+  }
+
+  show(tag, text, options = {}) {
     this.visible = true;
     this.fullText = text;
     this.charIndex = 0;
     this.elapsed = 0;
     this.isTyping = true;
+    this.onConfirm = typeof options.onConfirm === 'function' ? options.onConfirm : null;
+
+    if (options.portrait) {
+      this.portraitEl.alt = tag;
+      this.portraitEl.src = options.portrait;
+      this.portraitEl.hidden = false;
+      this.portraitEl.style.display = 'block';
+      this.portraitEl.classList.add('visible');
+      this.portraitEl.setAttribute('aria-hidden', 'false');
+    } else {
+      this.clearPortrait();
+    }
 
     this.tagEl.textContent = tag;
     this.textEl.textContent = '';
@@ -121,6 +149,8 @@ class DialogueController {
   hide() {
     this.visible = false;
     this.isTyping = false;
+    this.onConfirm = null;
+    this.clearPortrait();
     this.boxEl.classList.remove('visible');
     this.cursorEl.classList.remove('ready');
   }
@@ -338,6 +368,7 @@ async function initGame() {
   const wafRuleBadgeEl = document.getElementById('waf-rule-badge');
   const artifactBadgeEl = document.getElementById('artifact-badge');
   const battleLogEl = document.getElementById('battle-log');
+  const battlePortraitEl = document.getElementById('battle-portrait');
   const battleContinueBtn = document.getElementById('battle-continue-btn');
   const moveButtons = Array.from(document.querySelectorAll('#battle-moves .move-btn'));
   const artifactMoveBtn = document.getElementById('artifact-move-btn');
@@ -347,8 +378,8 @@ async function initGame() {
   let bosses = [];
   try {
     [vulnerabilities, bosses] = await Promise.all([
-      fetchJson('./data/vulnerabilities.json'),
-      fetchJson('./data/bosses.json'),
+      fetchJson('./data/vulnerabilities.json?v=2'),
+      fetchJson('./data/bosses.json?v=2'),
     ]);
   } catch (err) {
     console.error(err);
@@ -646,6 +677,28 @@ async function initGame() {
 
     battleLogEl.textContent = state.logMessage;
 
+    const portraitSrc = state.boss
+      ? (state.isAlert && state.boss.portraitAlertSprite
+          ? state.boss.portraitAlertSprite
+          : state.boss.portraitSprite)
+      : null;
+
+    if (portraitSrc) {
+      battlePortraitEl.alt = state.boss.leaderName;
+      battlePortraitEl.src = portraitSrc;
+      battlePortraitEl.hidden = false;
+      battlePortraitEl.style.display = 'block';
+      battlePortraitEl.classList.add('visible');
+      battlePortraitEl.setAttribute('aria-hidden', 'false');
+    } else {
+      battlePortraitEl.style.display = 'none';
+      battlePortraitEl.hidden = true;
+      battlePortraitEl.removeAttribute('src');
+      battlePortraitEl.alt = '';
+      battlePortraitEl.classList.remove('visible');
+      battlePortraitEl.setAttribute('aria-hidden', 'true');
+    }
+
     const showContinue =
       state.phase === 'stageClear' || state.phase === 'captured' || state.phase === 'blocked';
     battleContinueBtn.textContent =
@@ -783,9 +836,16 @@ async function initGame() {
         });
       } else {
         sound.playUiBlip();
+        const line = leader.quote
+          ? `${leader.quote} Press [SPACE] to battle!`
+          : `Leader ${leader.name} (${leader.title}) awaits! Press [SPACE] or step on the GYM ${leader.gymNumber} portal.`;
         dialogue.show(
           `GYM ${leader.gymNumber} // ${leader.name.toUpperCase()}`,
-          `Leader ${leader.name} (${leader.title}) awaits! Press [SPACE] or step on the GYM ${leader.gymNumber} portal.`
+          line,
+          {
+            portrait: leader.portrait || null,
+            onConfirm: () => triggerGymPortal(leader.id),
+          }
         );
       }
       return;
@@ -834,6 +894,19 @@ async function initGame() {
   }
 
   function handleOverworldAction() {
+    if (dialogue.visible) {
+      if (dialogue.isTyping) {
+        dialogue.finishTyping();
+      } else if (dialogue.onConfirm) {
+        const confirmAction = dialogue.onConfirm;
+        dialogue.hide();
+        confirmAction();
+      } else {
+        dialogue.hide();
+      }
+      return;
+    }
+
     const { dx, dy } = DIR_DELTAS[player.dir];
     const facingLeader = getGymLeaderAt(player.tileX + dx, player.tileY + dy);
     if (facingLeader) {
@@ -844,6 +917,16 @@ async function initGame() {
           requiredBadgeName: facingLeader.requiredBadgeName,
           requiredLeaderName: facingLeader.requiredLeaderName,
         });
+      } else if (facingLeader.quote) {
+        sound.playUiBlip();
+        dialogue.show(
+          `GYM ${facingLeader.gymNumber} // ${facingLeader.name.toUpperCase()}`,
+          `${facingLeader.quote} Press [SPACE] to battle!`,
+          {
+            portrait: facingLeader.portrait || null,
+            onConfirm: () => triggerGymPortal(facingLeader.id),
+          }
+        );
       } else {
         triggerGymPortal(facingLeader.id);
       }
@@ -853,15 +936,6 @@ async function initGame() {
     const facingPortal = getGymPortalAt(player.tileX + dx, player.tileY + dy);
     if (facingPortal && !isGymUnlocked(facingPortal, earnedBadges)) {
       showLockedMessage(facingPortal);
-      return;
-    }
-
-    if (dialogue.visible) {
-      if (dialogue.isTyping) {
-        dialogue.finishTyping();
-      } else {
-        dialogue.hide();
-      }
       return;
     }
 

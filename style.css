@@ -346,9 +346,27 @@ body {
   box-shadow:
     inset 0 2px 0 #ffffff,
     inset 0 -3px 0 var(--gba-box-shadow);
-  padding: 15px 30px 10px 14px;
+  padding: 13px 28px 10px 14px;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  gap: 12px;
+}
+
+.dialogue-portrait {
+  display: none;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: #1e1336;
+  border: 2px solid #53328a;
+  border-radius: 5px;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.dialogue-portrait.visible {
+  display: block;
 }
 
 .dialogue-tag {
@@ -646,18 +664,24 @@ body {
   outline: 3px solid var(--gba-box-trim);
   outline-offset: -6px;
   border-radius: 7px;
-  padding: 11px 13px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.55);
 }
 
+.battle-log-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
 .battle-log-text {
   margin: 0;
   color: var(--gba-text);
-  font-size: 12.5px;
-  line-height: 1.36;
+  font-size: 12px;
+  line-height: 1.35;
   font-weight: 700;
   text-shadow: 1px 1px 0 #dedacb;
 }

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VulnQuest — FireRed Edition</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231a1f2d'/%3E%3Crect x='3' y='3' width='10' height='10' fill='%2338e8ff'/%3E%3Crect x='6' y='6' width='4' height='4' fill='%231a1f2d'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=2">
 </head>
 <body>
   <main class="gba-shell" aria-label="VulnQuest Retro GBA Console">
@@ -93,6 +93,7 @@
         <div id="dialogue-box" class="gba-dialogue" role="status" aria-live="polite">
           <div class="dialogue-inner">
             <div id="dialogue-tag" class="dialogue-tag">SYS // BRIEFING</div>
+            <img id="dialogue-portrait" class="dialogue-portrait" alt="" aria-hidden="true" hidden style="display: none;">
             <p id="dialogue-text" class="dialogue-text"></p>
             <span id="dialogue-cursor" class="dialogue-cursor" aria-hidden="true">▼</span>
           </div>
@@ -138,7 +139,10 @@
 
           <div class="battle-bottom">
             <div class="battle-log-box">
-              <p id="battle-log" class="battle-log-text"></p>
+              <div class="battle-log-content">
+                <img id="battle-portrait" class="dialogue-portrait" alt="" aria-hidden="true" hidden style="display: none;">
+                <p id="battle-log" class="battle-log-text"></p>
+              </div>
               <button id="battle-continue-btn" class="battle-continue-btn" type="button">
                 RETURN TO HQ [SPACE]
               </button>
@@ -237,6 +241,6 @@
     </footer>
   </main>
 
-  <script type="module" src="./main.js"></script>
+  <script type="module" src="./main.js?v=2"></script>
 </body>
 </html>

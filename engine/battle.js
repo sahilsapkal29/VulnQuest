@@ -16,7 +16,7 @@ const ATTACK_ANIM_MS = 480;
 const BALL_THROW_MS = 1050;
 const STAGE_CLEAR_MS = 1400;
 
-const PLAYER_SPRITE_SRC = './assets/sprites/player_pentester.png';
+const PLAYER_SPRITE_SRC = './assets/sprites/player_pentester.png?v=2';
 
 const POC_BALL_PALETTE = Object.freeze({
   K: '#0f172a',
@@ -97,6 +97,7 @@ export class BattleManager {
     this.ruleStatus = 'NOMINAL';
 
     this.lastMoveEffect = 'neutral';
+    this.commandTimer = 0;
     this.ballResult = { success: false, shakes: 2 };
 
     this.imageCache = new Map();
@@ -124,6 +125,9 @@ export class BattleManager {
     }
     for (const boss of bosses) {
       this.getSprite(boss.leaderSprite);
+      if (boss.leaderCommandSprite) this.getSprite(boss.leaderCommandSprite);
+      if (boss.portraitSprite) this.getSprite(boss.portraitSprite);
+      if (boss.portraitAlertSprite) this.getSprite(boss.portraitAlertSprite);
       this.getSprite(boss.badgeSprite);
       for (const stage of boss.stages || []) {
         if (stage.monsterSprite) this.getSprite(stage.monsterSprite);
@@ -168,6 +172,7 @@ export class BattleManager {
     this.unlockedArtifacts = [];
     this.activeArtifactMove = null;
     this.lastMoveEffect = 'neutral';
+    this.commandTimer = 0;
     this.resetWafRuleCounters();
     this.logMessage = `A wild ${vuln.name} appeared at ${endpoint.name}!`;
     this.sound?.playEncounter();
@@ -180,6 +185,7 @@ export class BattleManager {
     }
     this.getSprite(PLAYER_SPRITE_SRC);
     this.getSprite(boss.leaderSprite);
+    if (boss.leaderCommandSprite) this.getSprite(boss.leaderCommandSprite);
     this.getSprite(boss.badgeSprite);
     for (const stage of boss.stages) {
       if (stage.monsterSprite) this.getSprite(stage.monsterSprite);
@@ -198,6 +204,7 @@ export class BattleManager {
     this.unlockedArtifacts = [];
     this.activeArtifactMove = null;
     this.lastMoveEffect = 'neutral';
+    this.commandTimer = 0;
     this.resetWafRuleCounters();
     this.logMessage = `Leader ${boss.leaderName} challenges you in ${boss.portalName}! Stage 1/${boss.stages.length}: ${this.vuln.name}!`;
     this.sound?.playEncounter();
@@ -228,6 +235,10 @@ export class BattleManager {
       unlockedArtifacts: [...this.unlockedArtifacts],
       activeArtifactMove: this.activeArtifactMove,
       ruleStatus: this.ruleStatus,
+      isAlert:
+        this.lastMoveEffect === 'noisy' ||
+        this.phase === 'blocked' ||
+        /THROTTLED|BLOCKED|MARKED/i.test(this.ruleStatus),
     });
   }
 
@@ -281,6 +292,7 @@ export class BattleManager {
           damage = Math.max(5, Math.round(damage * 0.5));
           wafDelta += 18;
           effectType = 'noisy';
+          this.commandTimer = 1100;
           this.ruleStatus = 'THROTTLED!';
           message = `Rate-Limit Shield triggered! Repeated ${moveName} halved (-${damage}% Verif., +${wafDelta}% WAF)!`;
         } else {
@@ -406,6 +418,9 @@ export class BattleManager {
 
     this.phase = 'playerTurn';
     this.phaseElapsed = 0;
+    if (this.stageIndex === this.boss.stages.length - 1 && this.boss.leaderCommandSprite) {
+      this.commandTimer = 1000;
+    }
     this.logMessage = `Stage ${this.stageIndex + 1}/${this.boss.stages.length}: ${this.vuln.name} deployed!${
       this.activeArtifactMove ? ` Use [${this.activeArtifactMove.name}]!` : ''
     }`;
@@ -425,10 +440,16 @@ export class BattleManager {
   update(dt) {
     if (!this.active) return;
     this.phaseElapsed += dt;
+    if (this.commandTimer > 0) {
+      this.commandTimer = Math.max(0, this.commandTimer - dt);
+    }
 
     if (this.phase === 'transition' && this.phaseElapsed >= TRANSITION_MS) {
       this.phase = 'playerTurn';
       this.phaseElapsed = 0;
+      if (this.boss?.leaderCommandSprite) {
+        this.commandTimer = 950;
+      }
       this.notify();
       return;
     }
@@ -548,25 +569,69 @@ export class BattleManager {
   renderBattleArena(ctx, time) {
     ctx.imageSmoothingEnabled = false;
 
-    ctx.fillStyle = '#11192b';
-    ctx.fillRect(0, 0, 640, 110);
-    ctx.fillStyle = '#17233b';
-    ctx.fillRect(0, 110, 640, 90);
-    ctx.fillStyle = '#1e2f4f';
-    ctx.fillRect(0, 200, 640, 64);
+    const isEcommerceTheme = this.boss?.theme === 'ecommerce' || this.boss?.id === 'gym-1';
 
-    ctx.fillStyle = 'rgba(56, 232, 255, 0.08)';
-    for (let x = 0; x < 640; x += 32) {
-      ctx.fillRect(x, 0, 2, 264);
-    }
-    for (let y = 32; y < 264; y += 32) {
-      ctx.fillRect(0, y, 640, 2);
-    }
+    if (isEcommerceTheme) {
+      // Subtle dark neon-purple e-commerce storefront arena backdrop
+      ctx.fillStyle = '#140b24';
+      ctx.fillRect(0, 0, 640, 110);
+      ctx.fillStyle = '#1c1033';
+      ctx.fillRect(0, 110, 640, 90);
+      ctx.fillStyle = '#251544';
+      ctx.fillRect(0, 200, 640, 64);
 
-    ctx.fillStyle = '#24314a';
-    ctx.fillRect(0, 264, 640, 216);
-    ctx.fillStyle = '#334669';
-    ctx.fillRect(0, 264, 640, 4);
+      ctx.fillStyle = 'rgba(192, 132, 252, 0.1)';
+      for (let x = 0; x < 640; x += 32) {
+        ctx.fillRect(x, 0, 2, 264);
+      }
+      for (let y = 32; y < 264; y += 32) {
+        ctx.fillRect(0, y, 640, 2);
+      }
+
+      // Holographic storefront display & pixel cart silhouette in background
+      ctx.fillStyle = 'rgba(139, 92, 246, 0.14)';
+      ctx.fillRect(226, 72, 188, 128);
+      ctx.fillStyle = 'rgba(192, 132, 252, 0.2)';
+      ctx.fillRect(230, 76, 180, 4);
+      ctx.fillRect(230, 194, 180, 4);
+      // Pixel shopping cart watermark
+      ctx.fillStyle = 'rgba(216, 180, 254, 0.18)';
+      ctx.fillRect(292, 116, 56, 6);
+      ctx.fillRect(296, 122, 48, 22);
+      ctx.fillRect(284, 108, 12, 6);
+      ctx.fillRect(302, 148, 10, 10);
+      ctx.fillRect(330, 148, 10, 10);
+
+      // Subtle side checkout racks
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.11)';
+      ctx.fillRect(36, 122, 120, 118);
+      ctx.fillRect(484, 118, 128, 122);
+
+      ctx.fillStyle = '#1c1430';
+      ctx.fillRect(0, 264, 640, 216);
+      ctx.fillStyle = '#a855f7';
+      ctx.fillRect(0, 264, 640, 4);
+    } else {
+      ctx.fillStyle = '#11192b';
+      ctx.fillRect(0, 0, 640, 110);
+      ctx.fillStyle = '#17233b';
+      ctx.fillRect(0, 110, 640, 90);
+      ctx.fillStyle = '#1e2f4f';
+      ctx.fillRect(0, 200, 640, 64);
+
+      ctx.fillStyle = 'rgba(56, 232, 255, 0.08)';
+      for (let x = 0; x < 640; x += 32) {
+        ctx.fillRect(x, 0, 2, 264);
+      }
+      for (let y = 32; y < 264; y += 32) {
+        ctx.fillRect(0, y, 640, 2);
+      }
+
+      ctx.fillStyle = '#24314a';
+      ctx.fillRect(0, 264, 640, 216);
+      ctx.fillStyle = '#334669';
+      ctx.fillRect(0, 264, 640, 4);
+    }
 
     // Enemy platform
     const enemyPlatX = this.boss ? 420 : 472;
@@ -575,7 +640,7 @@ export class BattleManager {
 
     ctx.fillStyle = '#0d1320';
     ctx.fillRect(enemyPlatX - 80, enemyPlatY - 12, 160, 28);
-    ctx.fillStyle = '#2d3f60';
+    ctx.fillStyle = isEcommerceTheme ? '#311f54' : '#2d3f60';
     ctx.fillRect(enemyPlatX - 76, enemyPlatY - 10, 152, 22);
     ctx.fillStyle = accent;
     ctx.fillRect(enemyPlatX - 72, enemyPlatY + 10, 144, 3);
@@ -586,12 +651,13 @@ export class BattleManager {
       const leaderY = 178;
       ctx.fillStyle = '#0d1320';
       ctx.fillRect(leaderX - 50, leaderY - 8, 100, 20);
-      ctx.fillStyle = '#263450';
+      ctx.fillStyle = isEcommerceTheme ? '#2d1c4d' : '#263450';
       ctx.fillRect(leaderX - 46, leaderY - 6, 92, 16);
-      ctx.fillStyle = this.boss.accentColor;
+      ctx.fillStyle = this.commandTimer > 0 ? '#fde047' : this.boss.accentColor;
       ctx.fillRect(leaderX - 44, leaderY + 8, 88, 2);
 
-      const leaderImg = this.getSprite(this.boss.leaderSprite);
+      const useCommand = this.commandTimer > 0 && this.boss.leaderCommandSprite;
+      const leaderImg = this.getSprite(useCommand ? this.boss.leaderCommandSprite : this.boss.leaderSprite);
       if (leaderImg) {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(leaderImg, leaderX - 48, leaderY - 94, 96, 96);

@@ -95,14 +95,18 @@ export const GYM_LEADERS = [
     title: 'E-Commerce Portal',
     col: 2,
     row: 3,
-    sprite: './assets/sprites/leader_clara.png',
+    sprite: './assets/sprites/clara_overworld.png?v=2',
+    isIdleStrip: true,
+    portrait: './assets/sprites/clara_portrait.png?v=2',
+    portraitAlert: './assets/sprites/clara_portrait_alert.png?v=2',
+    quote: 'Shop smart... and stay secure!',
     badgeId: 'sanitizer',
     badgeName: 'Sanitizer Badge',
-    badgeSprite: './assets/sprites/badge_sanitizer.png',
+    badgeSprite: './assets/sprites/badge_sanitizer.png?v=2',
     requiredBadgeId: null,
     requiredBadgeName: null,
     requiredLeaderName: null,
-    accentColor: '#38e8ff',
+    accentColor: '#c084fc',
   },
   {
     id: 'gym-2',
@@ -234,11 +238,13 @@ export function getSpriteImage(src) {
 }
 
 export function preloadOverworldSprites() {
-  getSpriteImage('./assets/sprites/player_sheet.png');
-  getSpriteImage('./assets/sprites/player_pentester.png');
+  getSpriteImage('./assets/sprites/player_sheet.png?v=2');
+  getSpriteImage('./assets/sprites/player_pentester.png?v=2');
   for (const leader of GYM_LEADERS) {
     getSpriteImage(leader.sprite);
     getSpriteImage(leader.badgeSprite);
+    if (leader.portrait) getSpriteImage(leader.portrait);
+    if (leader.portraitAlert) getSpriteImage(leader.portraitAlert);
   }
 }
 
@@ -648,10 +654,15 @@ function renderGymLeader(ctx, leader, time, isDefeated) {
   ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
   ctx.fillRect(x + 6, y + 26, 20, 5);
 
-  const bobY = Math.round(Math.sin(time * 0.004 + leader.col) * 1);
   if (img) {
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, x - 6, y - 14 + bobY, 44, 44);
+    if (leader.isIdleStrip) {
+      const frame = Math.floor(time / 480) % 2;
+      ctx.drawImage(img, frame * 32, 0, 32, 32, x, y - 2, 32, 32);
+    } else {
+      const bobY = Math.round(Math.sin(time * 0.004 + leader.col) * 1);
+      ctx.drawImage(img, x - 6, y - 14 + bobY, 44, 44);
+    }
   } else {
     ctx.fillStyle = leader.accentColor;
     ctx.fillRect(x + 8, y + 4, 16, 22);
@@ -680,7 +691,7 @@ function renderGymLeader(ctx, leader, time, isDefeated) {
   }
 }
 
-const PLAYER_SHEET_SRC = './assets/sprites/player_sheet.png';
+const PLAYER_SHEET_SRC = './assets/sprites/player_sheet.png?v=2';
 const PLAYER_CELL_SIZE = 32;
 const PLAYER_DIR_ROWS = Object.freeze({
   down: 0,

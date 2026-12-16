@@ -18,6 +18,88 @@ const STAGE_CLEAR_MS = 1400;
 
 const PLAYER_SPRITE_SRC = './assets/sprites/player_pentester.png?v=2';
 
+const ARENA_THEMES = Object.freeze({
+  ecommerce: {
+    bands: ['#140b24', '#1c1033', '#251544'],
+    grid: 'rgba(192, 132, 252, 0.1)',
+    panel: 'rgba(139, 92, 246, 0.14)',
+    panelEdge: 'rgba(192, 132, 252, 0.22)',
+    rack: 'rgba(168, 85, 247, 0.11)',
+    floor: '#1c1430',
+    floorTrim: '#a855f7',
+    enemyPlatform: '#311f54',
+    leaderPlatform: '#2d1c4d',
+    motifColor: 'rgba(216, 180, 254, 0.2)',
+    motif: 'cart',
+  },
+  fintech: {
+    bands: ['#161006', '#211808', '#2d210b'],
+    grid: 'rgba(250, 204, 21, 0.1)',
+    panel: 'rgba(234, 179, 8, 0.12)',
+    panelEdge: 'rgba(250, 204, 21, 0.24)',
+    rack: 'rgba(202, 138, 4, 0.11)',
+    floor: '#1c160b',
+    floorTrim: '#eab308',
+    enemyPlatform: '#42300e',
+    leaderPlatform: '#36270b',
+    motifColor: 'rgba(253, 224, 71, 0.24)',
+    motif: 'ledger',
+  },
+  cloud: {
+    bands: ['#06151d', '#0b222e', '#103142'],
+    grid: 'rgba(34, 211, 238, 0.1)',
+    panel: 'rgba(6, 182, 212, 0.13)',
+    panelEdge: 'rgba(34, 211, 238, 0.24)',
+    rack: 'rgba(8, 145, 178, 0.13)',
+    floor: '#0c1f29',
+    floorTrim: '#06b6d4',
+    enemyPlatform: '#123b4d',
+    leaderPlatform: '#0f3040',
+    motifColor: 'rgba(103, 232, 249, 0.24)',
+    motif: 'cloud',
+  },
+  directory: {
+    bands: ['#1a070c', '#260b13', '#360f1a'],
+    grid: 'rgba(239, 68, 68, 0.11)',
+    panel: 'rgba(220, 38, 38, 0.13)',
+    panelEdge: 'rgba(248, 113, 113, 0.24)',
+    rack: 'rgba(185, 28, 28, 0.13)',
+    floor: '#200b11',
+    floorTrim: '#ef4444',
+    enemyPlatform: '#471522',
+    leaderPlatform: '#38101b',
+    motifColor: 'rgba(252, 165, 165, 0.22)',
+    motif: 'directory',
+  },
+  default: {
+    bands: ['#11192b', '#17233b', '#1e2f4f'],
+    grid: 'rgba(56, 232, 255, 0.08)',
+    panel: null,
+    panelEdge: null,
+    rack: null,
+    floor: '#24314a',
+    floorTrim: '#334669',
+    enemyPlatform: '#2d3f60',
+    leaderPlatform: '#263450',
+    motifColor: null,
+    motif: null,
+  },
+});
+
+function resolveArenaTheme(boss) {
+  if (!boss) return ARENA_THEMES.default;
+  if (boss.theme && ARENA_THEMES[boss.theme]) {
+    return ARENA_THEMES[boss.theme];
+  }
+  const byGymId = {
+    'gym-1': ARENA_THEMES.ecommerce,
+    'gym-2': ARENA_THEMES.fintech,
+    'gym-3': ARENA_THEMES.cloud,
+    'gym-4': ARENA_THEMES.directory,
+  };
+  return byGymId[boss.id] || ARENA_THEMES.default;
+}
+
 const POC_BALL_PALETTE = Object.freeze({
   K: '#0f172a',
   W: '#f8fafc',
@@ -238,7 +320,7 @@ export class BattleManager {
       isAlert:
         this.lastMoveEffect === 'noisy' ||
         this.phase === 'blocked' ||
-        /THROTTLED|BLOCKED|MARKED/i.test(this.ruleStatus),
+        /THROTTLED|BLOCKED|MARKED|CORRELATED|FLAGGED/i.test(this.ruleStatus),
     });
   }
 
@@ -304,6 +386,7 @@ export class BattleManager {
           damage = 0;
           wafDelta += 25;
           effectType = 'noisy';
+          this.commandTimer = 1100;
           this.ruleStatus = `BLOCKED: ${moveName.toUpperCase()}`;
           message = `Signature Guard blocked flagged ${moveName}! (0% Verif., +${wafDelta}% WAF). Switch tactics!`;
         } else if (moveName === 'Burp Intercept' || isArtifactMove) {
@@ -311,6 +394,7 @@ export class BattleManager {
           this.ruleStatus = 'BYPASSED';
         } else if (isNoisy || moveName === 'Fuzz Payload') {
           this.flaggedMove = moveName;
+          this.commandTimer = 900;
           this.ruleStatus = `FLAGGED: ${moveName.toUpperCase()}`;
         }
       } else if (rule === 'telemetry_mark') {
@@ -319,13 +403,18 @@ export class BattleManager {
           this.ruleStatus = 'STEALTH';
         } else if (isNoisy) {
           this.telemetryMarked = true;
+          this.commandTimer = 1100;
           this.ruleStatus = 'MARKED!';
         }
         if (this.telemetryMarked) {
           wafDelta += 8;
+          this.commandTimer = Math.max(this.commandTimer, 950);
           message = `${message} GuardDuty Watchtower leaked +8% telemetry!`;
         }
       } else if (rule === 'persistent_siem') {
+        if (effectType === 'noisy') {
+          this.commandTimer = 1100;
+        }
         this.ruleStatus = `SIEM ${Math.min(100, this.wafAlert + wafDelta)}%`;
       }
     }
@@ -402,6 +491,7 @@ export class BattleManager {
 
     if (this.boss.wafRule === 'persistent_siem') {
       this.wafAlert = Math.min(95, this.wafAlert + 5);
+      this.commandTimer = 1100;
       this.ruleStatus = 'CORRELATED (+5%)';
     } else {
       this.wafAlert = Math.max(0, this.wafAlert - 20);
@@ -566,72 +656,81 @@ export class BattleManager {
     }
   }
 
-  renderBattleArena(ctx, time) {
-    ctx.imageSmoothingEnabled = false;
+  renderArenaMotif(ctx, theme) {
+    if (!theme.motif) return;
+    ctx.fillStyle = theme.panel;
+    ctx.fillRect(226, 72, 188, 128);
+    ctx.fillStyle = theme.panelEdge;
+    ctx.fillRect(230, 76, 180, 4);
+    ctx.fillRect(230, 194, 180, 4);
 
-    const isEcommerceTheme = this.boss?.theme === 'ecommerce' || this.boss?.id === 'gym-1';
+    ctx.fillStyle = theme.rack;
+    ctx.fillRect(36, 122, 120, 118);
+    ctx.fillRect(484, 118, 128, 122);
 
-    if (isEcommerceTheme) {
-      // Subtle dark neon-purple e-commerce storefront arena backdrop
-      ctx.fillStyle = '#140b24';
-      ctx.fillRect(0, 0, 640, 110);
-      ctx.fillStyle = '#1c1033';
-      ctx.fillRect(0, 110, 640, 90);
-      ctx.fillStyle = '#251544';
-      ctx.fillRect(0, 200, 640, 64);
-
-      ctx.fillStyle = 'rgba(192, 132, 252, 0.1)';
-      for (let x = 0; x < 640; x += 32) {
-        ctx.fillRect(x, 0, 2, 264);
-      }
-      for (let y = 32; y < 264; y += 32) {
-        ctx.fillRect(0, y, 640, 2);
-      }
-
-      // Holographic storefront display & pixel cart silhouette in background
-      ctx.fillStyle = 'rgba(139, 92, 246, 0.14)';
-      ctx.fillRect(226, 72, 188, 128);
-      ctx.fillStyle = 'rgba(192, 132, 252, 0.2)';
-      ctx.fillRect(230, 76, 180, 4);
-      ctx.fillRect(230, 194, 180, 4);
-      // Pixel shopping cart watermark
-      ctx.fillStyle = 'rgba(216, 180, 254, 0.18)';
+    ctx.fillStyle = theme.motifColor;
+    if (theme.motif === 'cart') {
       ctx.fillRect(292, 116, 56, 6);
       ctx.fillRect(296, 122, 48, 22);
       ctx.fillRect(284, 108, 12, 6);
       ctx.fillRect(302, 148, 10, 10);
       ctx.fillRect(330, 148, 10, 10);
-
-      // Subtle side checkout racks
-      ctx.fillStyle = 'rgba(168, 85, 247, 0.11)';
-      ctx.fillRect(36, 122, 120, 118);
-      ctx.fillRect(484, 118, 128, 122);
-
-      ctx.fillStyle = '#1c1430';
-      ctx.fillRect(0, 264, 640, 216);
-      ctx.fillStyle = '#a855f7';
-      ctx.fillRect(0, 264, 640, 4);
-    } else {
-      ctx.fillStyle = '#11192b';
-      ctx.fillRect(0, 0, 640, 110);
-      ctx.fillStyle = '#17233b';
-      ctx.fillRect(0, 110, 640, 90);
-      ctx.fillStyle = '#1e2f4f';
-      ctx.fillRect(0, 200, 640, 64);
-
-      ctx.fillStyle = 'rgba(56, 232, 255, 0.08)';
-      for (let x = 0; x < 640; x += 32) {
-        ctx.fillRect(x, 0, 2, 264);
-      }
-      for (let y = 32; y < 264; y += 32) {
-        ctx.fillRect(0, y, 640, 2);
-      }
-
-      ctx.fillStyle = '#24314a';
-      ctx.fillRect(0, 264, 640, 216);
-      ctx.fillStyle = '#334669';
-      ctx.fillRect(0, 264, 640, 4);
+    } else if (theme.motif === 'ledger') {
+      // FinTech vault chart bars & keyhole emblem
+      ctx.fillRect(254, 152, 14, 24);
+      ctx.fillRect(274, 138, 14, 38);
+      ctx.fillRect(294, 126, 14, 50);
+      ctx.fillRect(314, 114, 14, 62);
+      ctx.fillRect(344, 118, 36, 36);
+      ctx.fillStyle = theme.bands[1];
+      ctx.fillRect(356, 126, 12, 12);
+      ctx.fillRect(359, 138, 6, 10);
+    } else if (theme.motif === 'cloud') {
+      // Cloud IAM holographic pillars & cloud crest
+      ctx.fillRect(288, 134, 64, 20);
+      ctx.fillRect(298, 122, 44, 14);
+      ctx.fillRect(308, 114, 24, 10);
+      ctx.fillRect(168, 72, 18, 178);
+      ctx.fillRect(454, 72, 18, 178);
+    } else if (theme.motif === 'directory') {
+      // Active Directory hierarchy crown crest
+      ctx.fillRect(312, 106, 16, 14);
+      ctx.fillRect(318, 120, 4, 16);
+      ctx.fillRect(284, 136, 72, 4);
+      ctx.fillRect(284, 140, 4, 12);
+      ctx.fillRect(318, 140, 4, 12);
+      ctx.fillRect(352, 140, 4, 12);
+      ctx.fillRect(278, 152, 16, 14);
+      ctx.fillRect(312, 152, 16, 14);
+      ctx.fillRect(346, 152, 16, 14);
     }
+  }
+
+  renderBattleArena(ctx, time) {
+    ctx.imageSmoothingEnabled = false;
+    const theme = resolveArenaTheme(this.boss);
+
+    ctx.fillStyle = theme.bands[0];
+    ctx.fillRect(0, 0, 640, 110);
+    ctx.fillStyle = theme.bands[1];
+    ctx.fillRect(0, 110, 640, 90);
+    ctx.fillStyle = theme.bands[2];
+    ctx.fillRect(0, 200, 640, 64);
+
+    ctx.fillStyle = theme.grid;
+    for (let x = 0; x < 640; x += 32) {
+      ctx.fillRect(x, 0, 2, 264);
+    }
+    for (let y = 32; y < 264; y += 32) {
+      ctx.fillRect(0, y, 640, 2);
+    }
+
+    this.renderArenaMotif(ctx, theme);
+
+    ctx.fillStyle = theme.floor;
+    ctx.fillRect(0, 264, 640, 216);
+    ctx.fillStyle = theme.floorTrim;
+    ctx.fillRect(0, 264, 640, 4);
 
     // Enemy platform
     const enemyPlatX = this.boss ? 420 : 472;
@@ -640,7 +739,7 @@ export class BattleManager {
 
     ctx.fillStyle = '#0d1320';
     ctx.fillRect(enemyPlatX - 80, enemyPlatY - 12, 160, 28);
-    ctx.fillStyle = isEcommerceTheme ? '#311f54' : '#2d3f60';
+    ctx.fillStyle = theme.enemyPlatform;
     ctx.fillRect(enemyPlatX - 76, enemyPlatY - 10, 152, 22);
     ctx.fillStyle = accent;
     ctx.fillRect(enemyPlatX - 72, enemyPlatY + 10, 144, 3);
@@ -651,7 +750,7 @@ export class BattleManager {
       const leaderY = 178;
       ctx.fillStyle = '#0d1320';
       ctx.fillRect(leaderX - 50, leaderY - 8, 100, 20);
-      ctx.fillStyle = isEcommerceTheme ? '#2d1c4d' : '#263450';
+      ctx.fillStyle = theme.leaderPlatform;
       ctx.fillRect(leaderX - 46, leaderY - 6, 92, 16);
       ctx.fillStyle = this.commandTimer > 0 ? '#fde047' : this.boss.accentColor;
       ctx.fillRect(leaderX - 44, leaderY + 8, 88, 2);

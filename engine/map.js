@@ -117,16 +117,18 @@ export const GYM_LEADERS = [
     col: 17,
     row: 3,
     dir: 'down',
-    sprite: './assets/sprites/leader_vikram.png',
-    portrait: './assets/sprites/leader_vikram.png',
-    quote: 'Zero-trust begins at the API layer!',
+    sprite: './assets/sprites/vikram_overworld.png?v=4',
+    isIdleStrip: true,
+    portrait: './assets/sprites/vikram_portrait.png?v=4',
+    portraitAlert: './assets/sprites/vikram_portrait_alert.png?v=4',
+    quote: 'Every token has a price!',
     badgeId: 'token',
     badgeName: 'Token Badge',
-    badgeSprite: './assets/sprites/badge_token.png',
+    badgeSprite: './assets/sprites/badge_token.png?v=4',
     requiredBadgeId: 'sanitizer',
     requiredBadgeName: 'Sanitizer Badge',
     requiredLeaderName: 'Clara',
-    accentColor: '#38f297',
+    accentColor: '#facc15',
   },
   {
     id: 'gym-3',
@@ -136,16 +138,18 @@ export const GYM_LEADERS = [
     col: 4,
     row: 9,
     dir: 'down',
-    sprite: './assets/sprites/leader_maya.png',
-    portrait: './assets/sprites/leader_maya.png',
-    quote: 'Every IAM role leaves a trail!',
+    sprite: './assets/sprites/maya_overworld.png?v=4',
+    isIdleStrip: true,
+    portrait: './assets/sprites/maya_portrait.png?v=4',
+    portraitAlert: './assets/sprites/maya_portrait_alert.png?v=4',
+    quote: 'Head in the cloud, eyes on every log!',
     badgeId: 'metadata',
     badgeName: 'Metadata Badge',
-    badgeSprite: './assets/sprites/badge_metadata.png',
+    badgeSprite: './assets/sprites/badge_metadata.png?v=4',
     requiredBadgeId: 'token',
     requiredBadgeName: 'Token Badge',
     requiredLeaderName: 'Vikram',
-    accentColor: '#facc15',
+    accentColor: '#22d3ee',
   },
   {
     id: 'gym-4',
@@ -155,16 +159,18 @@ export const GYM_LEADERS = [
     col: 16,
     row: 9,
     dir: 'down',
-    sprite: './assets/sprites/leader_marcus.png',
-    portrait: './assets/sprites/leader_marcus.png',
-    quote: 'Domain controllers never forgive noise!',
+    sprite: './assets/sprites/marcus_overworld.png?v=4',
+    isIdleStrip: true,
+    portrait: './assets/sprites/marcus_portrait.png?v=4',
+    portraitAlert: './assets/sprites/marcus_portrait_alert.png?v=4',
+    quote: 'Control the domain, control everything!',
     badgeId: 'domain-admin',
     badgeName: 'Domain Admin Badge',
-    badgeSprite: './assets/sprites/badge_domain_admin.png',
+    badgeSprite: './assets/sprites/badge_domain_admin.png?v=4',
     requiredBadgeId: 'metadata',
     requiredBadgeName: 'Metadata Badge',
     requiredLeaderName: 'Maya',
-    accentColor: '#ff5e7e',
+    accentColor: '#ef4444',
   },
 ];
 
@@ -538,17 +544,20 @@ function renderGymLeader(ctx, leader, time, isDefeated, isPlayerAdjacent) {
       const dirRow = PLAYER_DIR_ROWS[leader.dir] ?? 0;
       const frame = Math.floor(time / 480) % 2;
       ctx.drawImage(img, frame * 32, dirRow * 32, 32, 32, x, y - 2, 32, 32);
-    } else {
-      const bobY = Math.round(Math.sin(time * 0.004 + leader.col) * 1);
+    } else if (leader.isIdleStrip) {
+      const frame = Math.floor(time / 480) % 2;
       if (leader.dir === 'right') {
         ctx.save();
         ctx.translate(x + TILE_SIZE / 2, 0);
         ctx.scale(-1, 1);
-        ctx.drawImage(img, -TILE_SIZE / 2 - 6, y - 14 + bobY, 44, 44);
+        ctx.drawImage(img, frame * 32, 0, 32, 32, -TILE_SIZE / 2, y - 2, 32, 32);
         ctx.restore();
       } else {
-        ctx.drawImage(img, x - 6, y - 14 + bobY, 44, 44);
+        ctx.drawImage(img, frame * 32, 0, 32, 32, x, y - 2, 32, 32);
       }
+    } else {
+      const bobY = Math.round(Math.sin(time * 0.004 + leader.col) * 1);
+      ctx.drawImage(img, x - 6, y - 14 + bobY, 44, 44);
     }
   } else {
     ctx.fillStyle = leader.accentColor;

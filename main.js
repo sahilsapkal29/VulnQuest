@@ -11,9 +11,9 @@ import {
   preloadOverworldSprites,
   renderMap,
   renderPlayerSprite,
-} from './engine/map.js?v=3';
-import { BattleManager } from './engine/battle.js?v=2';
-import { SoundEngine } from './engine/audio.js?v=2';
+} from './engine/map.js?v=4';
+import { BattleManager } from './engine/battle.js?v=4';
+import { SoundEngine } from './engine/audio.js?v=4';
 
 const SAVE_KEY = 'vulnquest_save_v1';
 const MOVE_DURATION_MS = 155;
@@ -394,8 +394,8 @@ async function initGame() {
   let bosses = [];
   try {
     [vulnerabilities, bosses] = await Promise.all([
-      fetchJson('./data/vulnerabilities.json?v=2'),
-      fetchJson('./data/bosses.json?v=2'),
+      fetchJson('./data/vulnerabilities.json?v=4'),
+      fetchJson('./data/bosses.json?v=4'),
     ]);
   } catch (err) {
     console.error(err);
